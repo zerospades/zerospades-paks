@@ -30,7 +30,7 @@ jobs:
         run: |
           stray=$(git ls-files '*.pak' '*.zip' | grep -vxF 'Please Update Your Client.pak' || true)
           if [ -n "$stray" ] || [ -s 'Please Update Your Client.pak' ]; then
-            echo "::error::Mods live unpacked in src/TAG-NAME-AUTHOR/; do not commit a .pak or .zip: $stray"
+            echo "::error::Mods live unpacked in src/; do not commit a .pak or .zip: $stray"
             exit 1
           fi
 

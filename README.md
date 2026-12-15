@@ -12,6 +12,9 @@ folder. Enable the ones you want; changes take effect on the next launch.
 - `src/` holds every mod unpacked, one folder per pak: `src/TAG-NAME-AUTHOR/`
   becomes `TAG-NAME-AUTHOR.pak`. Changes to a mod are made here, so a pull
   request shows what changed file by file.
+- A modpack, one work that changes several things at once, is a folder of
+  parts, `src/PACK-NAME-AUTHOR/`, and becomes one pak per part (see
+  [Modpacks](#modpacks)).
 - No built pak is committed. Each release builds the paks from `src/`; to
   build them yourself, run `python3 tools/build_paks.py`, which writes them to
   `build/`.
@@ -94,10 +97,40 @@ Other tags are shown as plain text:
 - `SFX` — sound effects
 - `VFX` — visual effects
 
+### Modpacks
+
+A modpack is one work that changes several things at once, such as a full
+set of replacement sounds, images and weapons under one theme. It is kept
+together in `src/`, and published as separate paks, so a player can enable
+all of it or only some parts next to other mods.
+
+Its folder is named `PACK-NAME-AUTHOR`, and holds one sub-folder per part,
+named after the tag of what that part changes. Each part becomes the pak
+`TAG-NAME-AUTHOR.pak`:
+
+    src/PACK-Vietnam-Me/
+        SFX/Sounds/...          ->  SFX-Vietnam-Me.pak
+        SMG/Models/...          ->  SMG-Vietnam-Me.pak
+        SMG/Scripts/...
+        SHOTGUN/Models/...      ->  SHOTGUN-Vietnam-Me.pak
+
+- `PACK` only names the folder: no pak carries that tag.
+- A part is laid out like any mod, and follows the same rules: it must work
+  enabled alone, so it ships every file its scripts load that the base game
+  does not have, and the licences of its own assets.
+- No two parts ship the same file, so the whole modpack can be enabled
+  together, in any order. Licence and credits files in `License/` are the
+  exception.
+- The modpack folder holds nothing but its parts.
+- A part has one tag. Split what a part changes by tag, and put what fits
+  none of the tags above under a new one; say so in the pull request, so the
+  tag can be added to the list.
+
 ## Contributing
 
 Add your mod as a folder in `src/`, named using the standard above, and open
-a pull request. Commit the unpacked files, not a `.pak`: if your mod is a pak,
+a pull request. A mod that changes several kinds of things goes in as a
+[modpack](#modpacks), one part per tag. Commit the unpacked files, not a `.pak`: if your mod is a pak,
 unzip it into its folder. Keep the mod self-contained: the layout inside the
 folder mirrors the game's resource layout, for example
 `src/FONT-MyFont-Me/Gfx/Fonts/OpenSans.ttf` to replace the default font, or
@@ -143,7 +176,8 @@ request adds or changes. Run it locally with:
 
     python3 tools/check_paks.py --base <path to zerospades>/Resources src/YOUR-Pak-
 
-It also takes a built `.pak`.
+It also takes a built `.pak`, or a modpack folder, to check every part of it
+and the modpack as a whole.
 
 ### Trying a pak before a pull request
 
@@ -153,7 +187,8 @@ touching your enabled mods, so a source folder needs no build.
 The block below opens the game once per setting to check; close the game to
 go to the next one, or press Ctrl-C to stop. Run it from the directory that
 holds the ZeroSpades app (for a source build, `zerospades/build`), and set
-`PAK` to your mod's folder.
+`PAK` to your mod's folder. A modpack is tried one part at a time: set `PAK`
+to the part's folder, such as `src/PACK-Vietnam-Me/SMG`.
 
 The demo shows the gun of the player it follows. If that is not your mod's
 weapon class, set `PLAYER` to the id or name of a player who uses it.

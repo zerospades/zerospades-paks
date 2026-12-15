@@ -2,29 +2,31 @@
 """Packs the mods in src/ into .pak files.
 
 Each folder src/TAG-NAME-AUTHOR becomes TAG-NAME-AUTHOR.pak, a zip with the
-folder's files at its root. The same files always give the same .pak, byte for
-byte: entries are sorted and carry no date or owner.
+folder's files at its root. A modpack, src/PACK-NAME-AUTHOR, becomes one pak
+per part: its folder SFX becomes SFX-NAME-AUTHOR.pak. The same files always
+give the same .pak, byte for byte: entries are sorted and carry no date or
+owner.
 
 usage: build_paks.py [-o DIR] [PAK ...]
 
   -o DIR   where to write the paks (default: build/ at the root of the
            repository, which git ignores).
-  PAK      source folders to pack (default: every folder in src/).
+  PAK      source folders to pack: mods, modpacks, or parts of a modpack
+           (default: everything in src/).
 
 To try a mod in game there is nothing to build: `--try-mod` takes the source
-folder itself.
+folder itself, of a mod or of one part of a modpack.
 """
 import argparse
 import os
 import sys
 import zipfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, 'src')
+from check_paks import ROOT, expand, pak_name, source_paks
 
 
 def build(folder, out_dir):
-    name = os.path.basename(os.path.normpath(folder))
+    name = pak_name(folder)
     files = sorted(
         os.path.relpath(os.path.join(dp, f), folder).replace(os.sep, '/')
         for dp, _, fs in os.walk(folder) for f in fs)
@@ -47,11 +49,15 @@ def main():
     ap.add_argument('paks', nargs='*')
     args = ap.parse_args()
 
-    folders = args.paks or sorted(
-        os.path.join(SRC, d) for d in os.listdir(SRC) if os.path.isdir(os.path.join(SRC, d)))
-    for f in folders:
+    for f in args.paks:
         if not os.path.isdir(f):
             sys.exit(f'{f}: not a folder')
+    folders = expand(args.paks) if args.paks else source_paks()
+    names = {}
+    for f in folders:
+        other = names.setdefault(pak_name(f), f)
+        if other != f:
+            sys.exit(f'{f} and {other} both become {pak_name(f)}.pak')
     os.makedirs(args.out, exist_ok=True)
     for f in folders:
         out = build(f, args.out)

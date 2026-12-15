@@ -14,8 +14,13 @@ usage: check_paks.py [--base PATH ...] [--since COMMIT] [--list] [PAK ...]
                   differs from COMMIT (a commit or a tag).
   --list          print the paks that would be checked, one per line, and
                   check nothing.
-  PAK             paks to check: source folders (src/TAG-NAME-AUTHOR) or built
-                  .pak files (default: every folder in src/).
+  PAK             paks to check: source folders (src/TAG-NAME-AUTHOR), built
+                  .pak files, or modpacks (src/PACK-NAME-AUTHOR, for every
+                  part of it). Default: everything in src/.
+
+A modpack is a folder src/PACK-NAME-AUTHOR whose sub-folders, each named
+after a tag, are its parts: src/PACK-NAME-AUTHOR/SFX is the source of
+SFX-NAME-AUTHOR.pak. Each part is checked as the pak it becomes.
 
 Sound channel checks need ffprobe on PATH; they are skipped with a warning
 otherwise.
@@ -34,6 +39,7 @@ WEAPON_TAGS = {'SEMI', 'SMG', 'SHOTGUN', 'SPADE', 'GRENADE'}
 GUN_TAGS = {'SEMI', 'SMG', 'SHOTGUN'}
 TAGS = WEAPON_TAGS | {'FONT', 'SFX', 'VFX'}
 NAME_RE = re.compile(r'^([A-Z]+)-([A-Za-z0-9]+)-([A-Za-z0-9]*)$')
+PACK_TAG = 'PACK'
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'src')
 STRING_RE = re.compile(r'"([^"\n]*)"')
@@ -52,6 +58,34 @@ NOT_LOADED = re.compile(r'Licen[sc]es?/.+', re.I)
 ASSET_EXT = ('.kv6', '.png', '.tga', '.jpg', '.opus', '.ogg', '.wav', '.ttf', '.otf', '.as', '.vxl')
 
 
+def is_pack(path):
+    """Whether `path` is a modpack: a folder of parts, each the source of a pak."""
+    return os.path.isdir(path) and os.path.basename(os.path.normpath(path)).startswith(PACK_TAG + '-')
+
+
+def pack_parts(pack):
+    return sorted(os.path.join(pack, d) for d in os.listdir(pack) if os.path.isdir(os.path.join(pack, d)))
+
+
+def pak_name(folder):
+    """The name, without .pak, of the pak a source folder becomes. A part takes
+    its tag from its own folder and the rest from its modpack:
+    PACK-NAME-AUTHOR/SFX becomes SFX-NAME-AUTHOR."""
+    folder = os.path.normpath(folder)
+    name, parent = os.path.basename(folder), os.path.dirname(folder)
+    if is_pack(parent):
+        return name + os.path.basename(parent)[len(PACK_TAG):]
+    return name
+
+
+def expand(paths):
+    """`paths` with each modpack replaced by its parts."""
+    out = []
+    for p in paths:
+        out.extend(pack_parts(p) if is_pack(p) else [p])
+    return out
+
+
 class Pak:
     """A pak to check: its source folder, or a built .pak."""
 
@@ -59,7 +93,7 @@ class Pak:
         self.zip = None
         if os.path.isdir(path):
             self.dir = path
-            self.name = os.path.basename(os.path.normpath(path))
+            self.name = pak_name(path)
             self.label = os.path.relpath(path, ROOT).replace(os.sep, '/')
             self.files = sorted(
                 os.path.relpath(os.path.join(dp, f), path).replace(os.sep, '/')
@@ -77,8 +111,9 @@ class Pak:
             return f.read()
 
 
-def source_paks():
-    return sorted(os.path.join(SRC, d) for d in os.listdir(SRC) if os.path.isdir(os.path.join(SRC, d)))
+def source_paks(src=SRC):
+    """Every source folder of a pak: each mod, and each part of each modpack."""
+    return expand(sorted(os.path.join(src, d) for d in os.listdir(src) if os.path.isdir(os.path.join(src, d))))
 
 
 def git(*args):
@@ -89,7 +124,7 @@ def same_as_packed(path, base):
     """Whether a source folder holds exactly the files of the .pak of the same
     name that `base` had at the root of the repository, from before the paks
     were unpacked into src/. Unpacking a pak does not make it a changed pak."""
-    blob = git('show', f'{base}:{os.path.basename(path)}.pak')
+    blob = git('show', f'{base}:{pak_name(path)}.pak')
     if blob.returncode != 0:
         return False
     try:
@@ -103,14 +138,24 @@ def same_as_packed(path, base):
 
 def changed_since(base):
     """The source folders whose committed files differ from `base`."""
+    def differs(path):
+        rel = os.path.relpath(path, ROOT).replace(os.sep, '/')
+        return git('diff', '--quiet', base, 'HEAD', '--', rel).returncode != 0, rel
+
     out = []
     for path in source_paks():
-        rel = 'src/' + os.path.basename(path)
-        if git('diff', '--quiet', base, 'HEAD', '--', rel).returncode == 0:
+        changed, rel = differs(path)
+        if not changed:
             continue
         if git('cat-file', '-e', f'{base}:{rel}').returncode != 0 and same_as_packed(path, base):
             continue
         out.append(path)
+    # a modpack changed outside its parts (a stray file, a part removed) is
+    # checked as a whole
+    for d in sorted(os.listdir(SRC)):
+        pack = os.path.join(SRC, d)
+        if is_pack(pack) and differs(pack)[0] and not any(os.path.dirname(p) == pack for p in out):
+            out.append(pack)
     return out
 
 
@@ -200,12 +245,44 @@ def channels(source, name, tmp):
     return int(out) if out.isdigit() else None
 
 
+def check_pack(pack, report):
+    """The rules of a modpack as a whole; its parts are checked as paks."""
+    label = os.path.relpath(pack, ROOT).replace(os.sep, '/')
+    if not NAME_RE.match(os.path.basename(pack)):
+        report.error(label, f'name does not follow {PACK_TAG}-NAME-AUTHOR (see README.md)')
+    for f in sorted(os.listdir(pack)):
+        if not os.path.isdir(os.path.join(pack, f)):
+            report.error(label, f'{f}: a modpack holds only its parts; move the file into the part that needs it')
+    parts = [Pak(p) for p in pack_parts(pack)]
+    if not parts:
+        report.error(label, 'a modpack needs at least one part, a folder named after a tag (see README.md)')
+    for part in parts:
+        if os.path.isdir(os.path.join(os.path.dirname(pack), part.name)):
+            report.error(part.label, f'becomes {part.name}.pak, and so does the folder {part.name}')
+    # the parts can all be enabled together, in any order, only if no two of
+    # them ship the same file; each part carries the licences of its own assets
+    owner = {}
+    for part in parts:
+        for n in part.files:
+            if NOT_LOADED.fullmatch(n):
+                continue
+            first = owner.setdefault(n.lower(), part)
+            if first is not part:
+                report.error(part.label, f'{n}: {first.label} ships it too; keep it in one part only')
+
+
 def check_pak(path, base, report, have_ffprobe, tmp):
     z = Pak(path)
     pak = z.label
     m = NAME_RE.match(z.name)
     tag = None
-    if not m:
+    if os.path.isdir(path) and is_pack(os.path.dirname(os.path.normpath(path))):
+        tag = os.path.basename(os.path.normpath(path))
+        if not re.fullmatch('[A-Z]+', tag) or tag == PACK_TAG:
+            report.error(pak, 'a part of a modpack is named after its tag, such as SFX or SMG (see README.md)')
+        elif tag not in TAGS:
+            report.warn(pak, f'unknown tag {tag}')
+    elif not m or m.group(1) == PACK_TAG:
         report.error(pak, 'name does not follow TAG-NAME-AUTHOR (see README.md)')
     else:
         tag = m.group(1)
@@ -342,17 +419,21 @@ def main():
     args = ap.parse_args()
 
     if args.paks:
-        paks = args.paks
+        given = args.paks
     elif args.since:
         if git('rev-parse', '-q', '--verify', args.since + '^{commit}').returncode != 0:
             sys.exit(f'--since: {args.since} is not a commit')
-        paks = changed_since(args.since)
+        given = changed_since(args.since)
     else:
-        paks = source_paks()
+        given = source_paks()
     if args.list:
-        for p in paks:
+        for p in given:
             print(os.path.relpath(p, ROOT) if os.path.isdir(p) else p)
         return 0
+    paks = expand(given)
+    # the modpacks given, and those of the parts given
+    packs = sorted({p for p in map(os.path.normpath, given) if is_pack(p)}
+                   | {d for d in (os.path.dirname(os.path.normpath(p)) for p in paks if os.path.isdir(p)) if is_pack(d)})
     base = load_base(args.base)
     if not base:
         print('warning: no --base given; references to base game files will be reported as missing')
@@ -362,6 +443,8 @@ def main():
 
     report = Report()
     with tempfile.TemporaryDirectory() as tmp:
+        for p in packs:
+            check_pack(p, report)
         for p in paks:
             check_pak(p, base, report, have_ffprobe, tmp)
     print(f'{len(paks)} paks checked: {report.errors} errors, {report.warnings} warnings')
