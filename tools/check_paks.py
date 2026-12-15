@@ -4,14 +4,18 @@
 Checks what can be checked without running the game; PORTING.md explains each
 rule. Errors fail the run, warnings are printed for the reviewer.
 
-usage: check_paks.py [--base PATH ...] [PAK ...]
+usage: check_paks.py [--base PATH ...] [--since COMMIT] [--list] [PAK ...]
 
-  --base PATH   base game assets, used to resolve references a pak does not
-                ship itself. PATH can be a Resources directory, a .pak/.zip
-                (paks nested in a zip are read too), or a text file with one
-                path per line. Repeatable.
-  PAK           paks to check (default: every *.pak next to this script's
-                parent directory).
+  --base PATH     base game assets, used to resolve references a pak does not
+                  ship itself. PATH can be a Resources directory, a .pak/.zip
+                  (paks nested in a zip are read too), or a text file with one
+                  path per line. Repeatable.
+  --since COMMIT  without PAK, check only the paks whose committed source
+                  differs from COMMIT (a commit or a tag).
+  --list          print the paks that would be checked, one per line, and
+                  check nothing.
+  PAK             paks to check: source folders (src/TAG-NAME-AUTHOR) or built
+                  .pak files (default: every folder in src/).
 
 Sound channel checks need ffprobe on PATH; they are skipped with a warning
 otherwise.
@@ -29,7 +33,9 @@ import zipfile
 WEAPON_TAGS = {'SEMI', 'SMG', 'SHOTGUN', 'SPADE', 'GRENADE'}
 GUN_TAGS = {'SEMI', 'SMG', 'SHOTGUN'}
 TAGS = WEAPON_TAGS | {'FONT', 'SFX', 'VFX'}
-NAME_RE = re.compile(r'^([A-Z]+)-([A-Za-z0-9]+)-([A-Za-z0-9]*)\.pak$')
+NAME_RE = re.compile(r'^([A-Z]+)-([A-Za-z0-9]+)-([A-Za-z0-9]*)$')
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(ROOT, 'src')
 STRING_RE = re.compile(r'"([^"\n]*)"')
 # files ZeroSpades loads by listing a directory rather than by name (only the
 # directory's own files, not subdirectories); see Client/Fonts.cpp,
@@ -44,6 +50,68 @@ ENGINE_SCANNED = [re.compile(p, re.I) for p in (
 # its assets, in the folder the base game keeps its own in
 NOT_LOADED = re.compile(r'Licen[sc]es?/.+', re.I)
 ASSET_EXT = ('.kv6', '.png', '.tga', '.jpg', '.opus', '.ogg', '.wav', '.ttf', '.otf', '.as', '.vxl')
+
+
+class Pak:
+    """A pak to check: its source folder, or a built .pak."""
+
+    def __init__(self, path):
+        self.zip = None
+        if os.path.isdir(path):
+            self.dir = path
+            self.name = os.path.basename(os.path.normpath(path))
+            self.label = os.path.relpath(path, ROOT).replace(os.sep, '/')
+            self.files = sorted(
+                os.path.relpath(os.path.join(dp, f), path).replace(os.sep, '/')
+                for dp, _, fs in os.walk(path) for f in fs)
+        else:
+            self.zip = zipfile.ZipFile(path)
+            self.label = os.path.basename(path)
+            self.name = self.label[:-4] if self.label.lower().endswith('.pak') else self.label
+            self.files = [n for n in self.zip.namelist() if not n.endswith('/')]
+
+    def read(self, name):
+        if self.zip:
+            return self.zip.read(name)
+        with open(os.path.join(self.dir, *name.split('/')), 'rb') as f:
+            return f.read()
+
+
+def source_paks():
+    return sorted(os.path.join(SRC, d) for d in os.listdir(SRC) if os.path.isdir(os.path.join(SRC, d)))
+
+
+def git(*args):
+    return subprocess.run(['git', '-C', ROOT, *args], capture_output=True)
+
+
+def same_as_packed(path, base):
+    """Whether a source folder holds exactly the files of the .pak of the same
+    name that `base` had at the root of the repository, from before the paks
+    were unpacked into src/. Unpacking a pak does not make it a changed pak."""
+    blob = git('show', f'{base}:{os.path.basename(path)}.pak')
+    if blob.returncode != 0:
+        return False
+    try:
+        with zipfile.ZipFile(io.BytesIO(blob.stdout)) as z:
+            packed = {n: z.read(n) for n in z.namelist() if not n.endswith('/')}
+    except zipfile.BadZipFile:
+        return False
+    pak = Pak(path)
+    return set(pak.files) == set(packed) and all(pak.read(n) == packed[n] for n in pak.files)
+
+
+def changed_since(base):
+    """The source folders whose committed files differ from `base`."""
+    out = []
+    for path in source_paks():
+        rel = 'src/' + os.path.basename(path)
+        if git('diff', '--quiet', base, 'HEAD', '--', rel).returncode == 0:
+            continue
+        if git('cat-file', '-e', f'{base}:{rel}').returncode != 0 and same_as_packed(path, base):
+            continue
+        out.append(path)
+    return out
 
 
 def read_zip_names(data_or_path, out):
@@ -122,10 +190,10 @@ def function_body(src, signature):
     return src[i:]
 
 
-def channels(z, name, tmp):
+def channels(source, name, tmp):
     path = os.path.join(tmp, 'probe' + os.path.splitext(name)[1])
     with open(path, 'wb') as f:
-        f.write(z.read(name))
+        f.write(source.read(name))
     out = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'a:0', '-show_entries',
                           'stream=channels', '-of', 'csv=p=0', path],
                          capture_output=True, text=True).stdout.strip()
@@ -133,18 +201,18 @@ def channels(z, name, tmp):
 
 
 def check_pak(path, base, report, have_ffprobe, tmp):
-    pak = os.path.basename(path)
-    m = NAME_RE.match(pak)
+    z = Pak(path)
+    pak = z.label
+    m = NAME_RE.match(z.name)
     tag = None
     if not m:
-        report.error(pak, 'name does not follow TAG-NAME-AUTHOR.pak (see README.md)')
+        report.error(pak, 'name does not follow TAG-NAME-AUTHOR (see README.md)')
     else:
         tag = m.group(1)
         if tag not in TAGS:
             report.warn(pak, f'unknown tag {tag}')
 
-    z = zipfile.ZipFile(path)
-    files = [n for n in z.namelist() if not n.endswith('/')]
+    files = z.files
     exact = set(files)
     lower = {n.lower(): n for n in files}
     base_lower = {n.lower() for n in base}
@@ -266,13 +334,25 @@ def check_pak(path, base, report, have_ffprobe, tmp):
 
 
 def main():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--base', action='append', default=[])
+    ap.add_argument('--since')
+    ap.add_argument('--list', action='store_true')
     ap.add_argument('paks', nargs='*')
     args = ap.parse_args()
 
-    paks = args.paks or sorted(os.path.join(root, f) for f in os.listdir(root) if f.endswith('.pak'))
+    if args.paks:
+        paks = args.paks
+    elif args.since:
+        if git('rev-parse', '-q', '--verify', args.since + '^{commit}').returncode != 0:
+            sys.exit(f'--since: {args.since} is not a commit')
+        paks = changed_since(args.since)
+    else:
+        paks = source_paks()
+    if args.list:
+        for p in paks:
+            print(os.path.relpath(p, ROOT) if os.path.isdir(p) else p)
+        return 0
     base = load_base(args.base)
     if not base:
         print('warning: no --base given; references to base game files will be reported as missing')
