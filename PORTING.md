@@ -289,7 +289,8 @@ A `.wav` or `.tga` copy of these is never loaded. Ship them as `.opus` and
   weight.
 - **No unused files.** Remove old takes (`oldFire.wav`), unused muzzle-flash
   frame sets (`Gfx/Flash/...`), duplicate formats (`b-SMG.tga` next to
-  `b-SMG.png`), and models no script loads.
+  `b-SMG.png`), and models no script loads. Licence and credits files are
+  welcome: they go in `License/`.
 - **Match case exactly.** Lookups inside a pak ignore case, so `PUMP.kv6`
   loads when the script asks for `Pump.kv6`. Folder mods and other tools
   may not, so keep the script and the file name identical.

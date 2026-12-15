@@ -40,6 +40,9 @@ ENGINE_SCANNED = [re.compile(p, re.I) for p in (
     r'Sounds/Feedback/Killstreak/[^/]+\.opus',
     r'Locales/.+',
 )]
+# files nothing loads that a pak may still ship: the licences and credits of
+# its assets, in the folder the base game keeps its own in
+NOT_LOADED = re.compile(r'Licen[sc]es?/.+', re.I)
 ASSET_EXT = ('.kv6', '.png', '.tga', '.jpg', '.opus', '.ogg', '.wav', '.ttf', '.otf', '.as', '.vxl')
 
 
@@ -194,10 +197,11 @@ def check_pak(path, base, report, have_ffprobe, tmp):
             continue
         if any(low.startswith(p) for p in prefixes):
             continue
-        if any(r.fullmatch(n) for r in ENGINE_SCANNED):
+        if any(r.fullmatch(n) for r in ENGINE_SCANNED) or NOT_LOADED.fullmatch(n):
             continue
         report.error(pak, f'{n}: nothing loads it (no script names it, the engine does not '
-                          'list its folder, and it replaces no base game file); remove it')
+                          'list its folder, and it replaces no base game file); remove it, '
+                          'or move it to License/ if it is a licence or credits file')
 
     # ZeroSpades builds AngelScript with property accessors (AS_USE_ACCESSORS):
     # arrays have a `length` property and no length() method

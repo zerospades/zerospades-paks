@@ -101,7 +101,9 @@ Every pak:
   used when its scripts load it, when it replaces a base game file, or when
   ZeroSpades loads its whole folder: fonts directly in `Fonts/`, `.ospfont`
   fonts and their images in `Gfx/Fonts/`, and kill sounds in
-  `Sounds/Feedback/Killstreak/`.
+  `Sounds/Feedback/Killstreak/`. The one exception is the licences and
+  credits of the mod's assets: put them in `License/`, in a file named after
+  the mod, for example `License/Credits-MyMod.md`.
 - Refers to every file by its exact name, including case.
 - Names its own images after the mod, under `Gfx/Weapons/<Mod>/`, rather
   than with generic names such as `Gfx/1.png`.
