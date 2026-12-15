@@ -11,7 +11,9 @@ for fonts, sound packs and other non-weapon paks.
 
 ### Pak
 
-- [ ] The name follows `TAG-NAME-AUTHOR.pak` (see README.md).
+- [ ] The mod is a folder `src/TAG-NAME-AUTHOR/`, or a modpack
+      `src/PACK-NAME-AUTHOR/` with one folder per part (see README.md); no
+      `.pak` is committed.
 - [ ] Sounds are `.opus`; no `.wav`, no `.weak`, no unused files.
 - [ ] The **Check paks** workflow passes.
 

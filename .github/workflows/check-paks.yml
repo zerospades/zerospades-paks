@@ -1,7 +1,8 @@
 name: Check paks
 
-# Checks the paks a change adds or modifies. Paks nobody touched are left
-# alone, so an older pak that predates a rule does not block unrelated work.
+# Checks the paks a change adds or modifies, from their source folders in
+# src/. Paks nobody touched are left alone, so an older pak that predates a
+# rule does not block unrelated work.
 
 on:
   push:
@@ -22,6 +23,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Paks are built from src/ for each release. The only .pak in the
+      # repository is an empty one at the root, named to tell players whose
+      # client still downloads the paks from main to update it.
+      - name: No built pak is committed
+        run: |
+          stray=$(git ls-files '*.pak' '*.zip' | grep -vxF 'Please Update Your Client.pak' || true)
+          if [ -n "$stray" ] || [ -s 'Please Update Your Client.pak' ]; then
+            echo "::error::Mods live unpacked in src/; do not commit a .pak or .zip: $stray"
+            exit 1
+          fi
+
       - name: List the paks to check
         id: paks
         env:
@@ -40,10 +52,10 @@ jobs:
           if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ] \
               || ! git rev-parse -q --verify "$base^{commit}" >/dev/null; then
             echo "No base to compare with: checking every pak."
-            ls *.pak > paks.txt
+            python3 tools/check_paks.py --list > paks.txt
           else
             echo "Checking the paks changed since $base."
-            git diff --name-only --diff-filter=AMR "$base" HEAD -- '*.pak' > paks.txt
+            python3 tools/check_paks.py --since "$base" --list > paks.txt
           fi
           cat paks.txt
           echo "count=$(wc -l < paks.txt | tr -d ' ')" >> "$GITHUB_OUTPUT"
@@ -67,6 +79,6 @@ jobs:
       - name: Check paks
         if: steps.paks.outputs.count != '0'
         run: |
-          xargs python3 tools/check_paks.py \
+          tr '\n' '\0' < paks.txt | xargs -0 python3 tools/check_paks.py \
             --base "$RUNNER_TEMP/base-gpl.txt" \
-            --base "$RUNNER_TEMP/devpackage.zip" < paks.txt
+            --base "$RUNNER_TEMP/devpackage.zip"

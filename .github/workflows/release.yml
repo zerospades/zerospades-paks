@@ -1,8 +1,9 @@
 name: Release
 
-# Once a day, publishes the paks on main as a release when merged changes
-# touched them since the last release. Each release is tagged vMAJOR.N and has
-# every pak in one zip attached. ZeroSpades downloads the latest release whose
+# Once a day, builds the paks from their source folders in src/ on main and
+# publishes them as a release when merged changes touched them since the last
+# release. Each release is tagged vMAJOR.N and has every pak in one zip
+# attached. ZeroSpades downloads the latest release whose
 # MAJOR it supports.
 #
 # MAJOR changes only on a compatibility break, which only a maintainer can
@@ -28,6 +29,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - .github/workflows/check-paks.yml
+      - tools/build_paks.py
 
 concurrency:
   group: release
@@ -75,10 +77,11 @@ jobs:
           fi
 
           if [ -z "$last" ]; then
-            ls *.pak > changed.txt
+            ls src > changed.txt
           else
-            # added, modified, renamed or removed paks all make a new release
-            git diff --name-only "$last" HEAD -- '*.pak' > changed.txt
+            # added, modified, renamed or removed paks all make a new release;
+            # a modpack is listed once, whichever of its parts changed
+            git diff --name-only "$last" HEAD -- src | cut -d/ -f2 | sort -u > changed.txt
           fi
 
           release=false
@@ -138,8 +141,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Zip the paks
-        run: zip -X -9 "zerospades-paks-$TAG.zip" *.pak
+      # the paks sit at the root of the zip, where the client looks for them
+      - name: Build and zip the paks
+        run: |
+          python3 tools/build_paks.py -o build
+          (cd build && zip -X -9 "../zerospades-paks-$TAG.zip" *.pak)
 
       - name: Write the release notes
         run: |
@@ -166,8 +172,8 @@ jobs:
             echo
             echo "| Pak | Size |"
             echo "| --- | ---: |"
-            for p in *.pak; do
-              printf '| `%s` | %s KB |\n' "$p" "$(( $(stat -c %s "$p") / 1024 ))"
+            for p in build/*.pak; do
+              printf '| `%s` | %s KB |\n' "${p#build/}" "$(( $(stat -c %s "$p") / 1024 ))"
             done
           } > notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
