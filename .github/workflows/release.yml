@@ -30,6 +30,7 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/check-paks.yml
       - tools/build_paks.py
+      - tools/check_paks.py
 
 concurrency:
   group: release
@@ -82,14 +83,18 @@ jobs:
             # Added, modified, renamed or removed paks all make a new release.
             # A folder that only unpacks the pak the last release had at the
             # root is not a changed pak, and a file directly in src/ is in none.
+            # Each command that can fail runs on its own, not in a pipe that
+            # would hide the failure and leave "nothing to release".
+            python3 tools/check_paks.py --since "$last" --list > listed.txt
+            git -c core.quotePath=false ls-tree -d --name-only "$last" src/ > last-src.txt
+            git -c core.quotePath=false ls-tree --name-only "$last" > last-root.txt
             {
-              python3 tools/check_paks.py --since "$last" --list | cut -d/ -f2
+              cut -d/ -f2 listed.txt
               # removed: the last release had it, as a folder in src/ or as a
               # .pak at the root, and src/ has no such folder now
               {
-                git ls-tree -d --name-only "$last" src/ | cut -d/ -f2
-                git ls-tree --name-only "$last" | sed -n 's/\.pak$//p' \
-                  | grep -vxF 'Please Update Your Client'
+                cut -d/ -f2 last-src.txt
+                sed -n 's/\.pak$//p' last-root.txt | grep -vxF 'Please Update Your Client' || true
               } | while IFS= read -r name; do
                 [ -d "src/$name" ] || echo "$name"
               done

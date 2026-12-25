@@ -50,6 +50,15 @@ jobs:
             exit 1
           fi
 
+      # A link would be packed as the file it points to, wherever that is.
+      - name: No link is committed in src
+        run: |
+          links=$(git -c core.quotePath=false ls-files -s src | grep '^120000' | cut -f2 || true)
+          if [ -n "$links" ]; then
+            echo "::error::Commit the files themselves in src/, not links to them: $links"
+            exit 1
+          fi
+
       - name: List the paks to check
         id: paks
         env:
