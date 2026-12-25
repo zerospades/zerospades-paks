@@ -67,18 +67,20 @@ def main():
         if not os.path.isdir(f):
             sys.exit(f'{f}: not a folder')
     os.makedirs(args.out, exist_ok=True)
-    built = set()
+    # A full build into build/ leaves only what src/ gives: not the pak of a
+    # folder since renamed or removed. Any other directory is left alone. They
+    # go first, so a folder renamed only in case gets a pak named in its new
+    # case where file names ignore case.
+    if not args.paks and os.path.realpath(args.out) == os.path.realpath(BUILD):
+        expected = {os.path.basename(os.path.normpath(f)) + '.pak' for f in folders}
+        for f in sorted(os.listdir(args.out)):
+            stale = os.path.join(args.out, f)
+            if f.endswith('.pak') and f not in expected and os.path.isfile(stale):
+                os.remove(stale)
+                print(f'{stale}  removed: no folder in src/')
     for f in folders:
         out = build(f, args.out)
-        built.add(os.path.basename(out))
         print(f'{out}  {os.path.getsize(out) // 1024} KB')
-    # A full build into build/ leaves only what src/ gives: not the pak of a
-    # folder since renamed or removed. Any other directory is left alone.
-    if not args.paks and os.path.realpath(args.out) == os.path.realpath(BUILD):
-        for f in sorted(os.listdir(args.out)):
-            if f.endswith('.pak') and f not in built:
-                os.remove(os.path.join(args.out, f))
-                print(f'{os.path.join(args.out, f)}  removed: no folder in src/')
     return 0
 
 

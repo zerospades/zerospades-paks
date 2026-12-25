@@ -29,13 +29,24 @@ jobs:
       - name: No built pak is committed
         run: |
           keep='Please Update Your Client.pak'
-          stray=$(git ls-files | grep -iE '\.(pak|zip)$' | grep -vxF "$keep" || true)
+          # quotePath off: git would otherwise quote a name that is not ASCII
+          stray=$(git -c core.quotePath=false ls-files | grep -iE '\.(pak|zip)$' | grep -vxF "$keep" || true)
           if [ -n "$stray" ]; then
             echo "::error::Mods live unpacked in src/TAG-NAME-AUTHOR/; do not commit a .pak or .zip: $stray"
             exit 1
           fi
           if [ ! -f "$keep" ] || [ -s "$keep" ]; then
             echo "::error::'$keep' must stay at the root, and stay empty: older clients download it."
+            exit 1
+          fi
+
+      # The build leaves out anything whose name starts with a dot, so such a
+      # file would sit in src/ and never reach a pak.
+      - name: No dot file is committed in src
+        run: |
+          dot=$(git -c core.quotePath=false ls-files src | grep -E '/\.' || true)
+          if [ -n "$dot" ]; then
+            echo "::error::Remove these from src/ (.DS_Store and the like are not part of a mod): $dot"
             exit 1
           fi
 

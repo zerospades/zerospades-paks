@@ -79,9 +79,21 @@ jobs:
           if [ -z "$last" ]; then
             (cd src && ls -d */ | tr -d /) > changed.txt
           else
-            # added, modified, renamed or removed paks all make a new release;
-            # a file directly in src/ is in no pak
-            git diff --name-only "$last" HEAD -- src | awk -F/ 'NF > 2 { print $2 }' | sort -u > changed.txt
+            # Added, modified, renamed or removed paks all make a new release.
+            # A folder that only unpacks the pak the last release had at the
+            # root is not a changed pak, and a file directly in src/ is in none.
+            {
+              python3 tools/check_paks.py --since "$last" --list | cut -d/ -f2
+              # removed: the last release had it, as a folder in src/ or as a
+              # .pak at the root, and src/ has no such folder now
+              {
+                git ls-tree -d --name-only "$last" src/ | cut -d/ -f2
+                git ls-tree --name-only "$last" | sed -n 's/\.pak$//p' \
+                  | grep -vxF 'Please Update Your Client'
+              } | while IFS= read -r name; do
+                [ -d "src/$name" ] || echo "$name"
+              done
+            } | sort -u > changed.txt
           fi
 
           release=false
