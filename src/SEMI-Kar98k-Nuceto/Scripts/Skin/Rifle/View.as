@@ -35,7 +35,7 @@
 // pushes a clip down into the magazine and closes it again.
 //
 // All points are in the rifle's voxels: X to the shooter's left, Y to the
-// muzzle, Z down. The bore is at x 0, z -20, and the two halves of the rifle
+// muzzle, Z down. The bore is at x 0, z -20.5, and the two halves of the rifle
 // meet at y 20.
 namespace spades {
 	class ViewRifleSkin : BasicViewWeapon {
@@ -50,6 +50,8 @@ namespace spades {
 		private Model@ scopeModel;
 		private Model@ scopeMountModel;
 		private Image@ reticleImage;
+		private ConfigItem cg_horizontalFov("cg_horizontalFov", "0");
+		private ConfigItem cg_classicZoom("cg_classicZoom", "0");
 		private Image@ ironImage;
 		private Image@ glassImage;
 
@@ -63,18 +65,20 @@ namespace spades {
 		// Scales: one voxel of the rifle is 4.62 mm
 		private float globalScale = 0.00462F;
 		private float rearSightScale = 0.25F;
-		private float frontSightScale = 0.7F;
+		private float frontSightScale = 0.65F;
 		private float scopeScale = 0.54F;
 		private float boltScale = 0.4F;
 		private float clipScale = 0.271F;
 
 		// Points on the rifle
-		private Vector3 gunOffset = Vector3(-0.5F, 20.0F, 0.0F);
-		private Vector3 muzzlePoint = Vector3(0.0F, 206.0F, -20.0F);
+		private Vector3 gunOffset = Vector3(0.0F, 20.0F, 0.0F);
+		private Vector3 muzzlePoint = Vector3(0.0F, 205.5F, -20.5F);
 		private Vector3 portPoint = Vector3(-3.0F, -32.0F, -27.0F);
-		// the line of sight is at z -31: the top of the notch and the tip of the blade
-		private Vector3 rearSightAttachment = Vector3(0.0F, 24.0F, -25.5F);
-		private Vector3 frontSightAttachment = Vector3(0.35F, 200.0F, -22.6F);
+		// The line of sight is at z -29.6: the top of the notch and the tip of the
+		// blade, whose ring sits around the barrel, a little behind the muzzle.
+		// A voxel is centred on its index, less the pivot.
+		private Vector3 rearSightAttachment = Vector3(0.125F, 24.0F, -24.975F);
+		private Vector3 frontSightAttachment = Vector3(0.65F, 196.5F, -21.475F);
 		private Vector3 scopeAttachment = Vector3(0.0F, 44.6F, -26.5F);
 		private float scopeEyepieceY = -107.0F; // its rear end, in its own voxels
 		private float scopeAimedLength = 0.12F; // of its length, when looked through
@@ -230,10 +234,15 @@ namespace spades {
 			return Scoped() and cg_trueAimDownSight.BoolValue and not cg_pngScope.BoolValue;
 		}
 
+		// How much of its length the telescopic sight is drawn with (see AddToScene)
+		private float ScopeLength() {
+			return ScopeAimed() ? Mix(1.0F, scopeAimedLength, AimDownSightStateSmooth) : 1.0F;
+		}
+
 		// The point aimed through, in metres: the blade's tip, or a point on
 		// the telescopic sight's axis
 		private void UpdateSight() {
-			ironSightPoint = (Scoped() ? Vector3(0.0F, 10.0F, -38.38F) : Vector3(0.0F, 200.0F, -31.0F)) * 0.00462F;
+			ironSightPoint = (Scoped() ? Vector3(0.0F, 10.0F, -38.38F) : Vector3(0.0F, 196.5F, -29.6F)) * 0.00462F;
 			@scopeImage = Scoped() ? glassImage : ironImage;
 		}
 
@@ -394,6 +403,10 @@ namespace spades {
 			recoilRot.z = 0.3F * recoilRotationSpring.position;
 			Vector3 recoilOffset(0.0F, 0.0F, 0.0F);
 			recoilOffset.y -= Mix(0.35F, 0.5F, sp) * recoilBackSpring.position;
+			// the eyepiece is a hand's width from the eye: a full kick would
+			// bring it past the eye, where nothing of it is drawn
+			if (ScopeAimed())
+				recoilOffset.y *= 1.0F - 0.85F * ads;
 			recoilOffset.z -= 0.1F * recoilVerticalSpring.position * sp;
 			mat = CreateEulerAnglesMatrix(recoilRot * sp) * mat;
 			mat = mat * CreateTranslateMatrix(recoilOffset);
@@ -433,6 +446,41 @@ namespace spades {
 		// IWeaponSkin3 (override BasicViewWeapon::{get_MuzzlePosition, get_CaseEjectPosition})
 		Vector3 MuzzlePosition { get { return GetViewWeaponMatrix() * (muzzlePoint * globalScale); } }
 		Vector3 CaseEjectPosition { get { return GetViewWeaponMatrix() * (portPoint * globalScale); } }
+
+		// The telescopic sight's reticle: a pointed post up to the middle and a
+		// bar on each side, short of it, in a round rim that hides the steps of
+		// the tube's voxels. It is a picture laid flat over the screen, where
+		// the far end of the tube shows, so it is as steady as the screen.
+		void Draw2D() {
+			BasicViewWeapon::Draw2D();
+
+			float ads = AimDownSightStateSmooth;
+			if (not ScopeAimed() or ads <= 0.8F)
+				return;
+
+			// the far end of the tube, on its axis, from the eye
+			Vector3 p = scopeAxis + Vector3(0.0F, scopeEyepieceY * (1.0F - ScopeLength()) + reticleY * ScopeLength(), 0.0F);
+			p = GetViewWeaponMatrix() * ((scopeAttachment + p * scopeScale) * globalScale);
+			if (p.y < 0.01F)
+				return;
+
+			// pixels for a metre seen at one metre: the field of view, and
+			// the zoom the engine gives a rifle that is aimed
+			float sw = renderer.ScreenWidth;
+			float sh = renderer.ScreenHeight;
+			float tanY = tan(rad(cg_fov.FloatValue * 0.5F));
+			if (cg_horizontalFov.BoolValue)
+				tanY *= sh / sw;
+			float a = aimDownSightState;
+			float zoom = 1.0F + (3.0F - 2.0F * pow(a, 1.5F)) * pow(a, 3.0F) * (cg_classicZoom.BoolValue ? 1.0F : 1.4F);
+			float focal = sh * 0.5F / tanY * zoom;
+
+			float size = reticleRadius / p.y * focal;
+			Vector2 centre = Vector2(sw * 0.5F + p.x / p.y * focal, sh * 0.5F + p.z / p.y * focal);
+
+			renderer.ColorNP = Vector4(1.0F, 1.0F, 1.0F, ads * 5.0F - 4.0F);
+			renderer.DrawImage(reticleImage, AABB2(centre.x - size, centre.y - size, size * 2.0F, size * 2.0F));
+		}
 
 		void AddToScene() {
 			if (HiddenByScope()) {
@@ -492,7 +540,7 @@ namespace spades {
 				// A tube this long would show the eye a pinhole. A real one has
 				// lenses; this one is drawn shorter as it comes to the eye, from
 				// its eyepiece, which from behind only widens what it shows.
-				float len = ScopeAimed() ? Mix(1.0F, scopeAimedLength, AimDownSightStateSmooth) : 1.0F;
+				float len = ScopeLength();
 				Matrix4 scopeMatrix = weapMatrix
 					* CreateTranslateMatrix(scopeAttachment)
 					* CreateScaleMatrix(scopeScale)
@@ -507,12 +555,6 @@ namespace spades {
 					* CreateScaleMatrix(0.5F, 1.0F, 0.5F);
 				renderer.AddModel(scopeModel, param);
 
-				// Its reticle, a picture across the tube: a pointed post up to
-				// the middle and a bar on each side, short of it, in a round
-				// rim that hides the voxels' steps
-				Vector3 at = scopeMatrix * (scopeAxis + Vector3(0.0F, reticleY, 0.0F));
-				renderer.ColorP = Vector4(1.0F, 1.0F, 1.0F, 1.0F);
-				renderer.AddLongSprite(reticleImage, at, at, reticleRadius);
 			}
 
 			// draw charms

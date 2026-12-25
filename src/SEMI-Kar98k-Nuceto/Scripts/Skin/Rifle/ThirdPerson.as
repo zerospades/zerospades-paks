@@ -183,28 +183,28 @@
 			Matrix4 mat = CreateScaleMatrix(0.0055f);
 			mat = mat * CreateScaleMatrix(-1.f, -1.f, 1.f);
 			mat = CreateTranslateMatrix(0.35f, -0.8f, 0.0f) * mat;
-			return originMatrix * mat * CreateTranslateMatrix(0.5f, -20.f, 0.f);
+			return originMatrix * mat * CreateTranslateMatrix(0.f, -20.f, 0.f);
 		}
 
 		// IWeaponSkin3
-		Vector3 MuzzlePosition { get { return GetGunMatrix() * Vector3(0.f, 206.f, -20.f); } }
+		Vector3 MuzzlePosition { get { return GetGunMatrix() * Vector3(0.f, 205.5f, -20.5f); } }
 		Vector3 CaseEjectPosition { get { return GetGunMatrix() * Vector3(-3.f, -32.f, -27.f); } }
 
 		void AddToScene() {
 			Matrix4 mat = GetGunMatrix();
 
 			ModelRenderParam param;
-			param.matrix = mat * CreateTranslateMatrix(-0.5f, 20.f, 0.f);
+			param.matrix = mat * CreateTranslateMatrix(0.f, 20.f, 0.f);
 			renderer.AddModel(model, param);
 			renderer.AddModel(model2, param);
 
 			param.matrix = mat * CreateTranslateMatrix(0.f, -48.6f, -22.9f) * CreateScaleMatrix(0.4f);
 			renderer.AddModel(boltModel, param);
 
-			param.matrix = mat * CreateTranslateMatrix(0.f, 24.f, -25.5f) * CreateScaleMatrix(0.25f);
+			param.matrix = mat * CreateTranslateMatrix(0.125f, 24.f, -24.975f) * CreateScaleMatrix(0.25f);
 			renderer.AddModel(rearSightModel, param);
 
-			param.matrix = mat * CreateTranslateMatrix(0.35f, 200.f, -22.6f) * CreateScaleMatrix(0.7f);
+			param.matrix = mat * CreateTranslateMatrix(0.65f, 196.5f, -21.475f) * CreateScaleMatrix(0.65f);
 			renderer.AddModel(frontSightModel, param);
 		}
 	}
