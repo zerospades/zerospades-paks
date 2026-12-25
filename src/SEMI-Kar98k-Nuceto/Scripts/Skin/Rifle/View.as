@@ -82,6 +82,7 @@ namespace spades {
 		private Vector3 scopeAttachment = Vector3(0.0F, 44.6F, -26.5F);
 		private float scopeEyepieceY = -107.0F; // its rear end, in its own voxels
 		private float scopeAimedLength = 0.12F; // of its length, when looked through
+		private float scopeAimedPull = 0.22F; // metres the rifle comes back to the eye for it
 		// the tube's axis, in the mount's voxels, and where the reticle is along it
 		private Vector3 scopeAxis = Vector3(0.0F, 0.0F, -22.0F);
 		private float reticleY = 40.0F;
@@ -403,19 +404,17 @@ namespace spades {
 			recoilRot.z = 0.3F * recoilRotationSpring.position;
 			Vector3 recoilOffset(0.0F, 0.0F, 0.0F);
 			recoilOffset.y -= Mix(0.35F, 0.5F, sp) * recoilBackSpring.position;
-			// the eyepiece is a hand's width from the eye: a full kick would
-			// bring it past the eye, where nothing of it is drawn
-			if (ScopeAimed())
-				recoilOffset.y *= 1.0F - 0.85F * ads;
 			recoilOffset.z -= 0.1F * recoilVerticalSpring.position * sp;
 			mat = CreateEulerAnglesMatrix(recoilRot * sp) * mat;
 			mat = mat * CreateTranslateMatrix(recoilOffset);
 
 			// add weapon offset
 			Vector3 trans = SightOffset(sp);
-			// the telescopic sight is brought close to the eye
+			// the telescopic sight is mounted forward, over the rear sight,
+			// and is looked through from a distance: its eyepiece comes to
+			// 22 cm from the eye
 			if (ScopeAimed())
-				trans.y -= 0.38F * ads;
+				trans.y -= scopeAimedPull * ads;
 
 			// manual adjustment
 			trans.x += cg_viewWeaponX.FloatValue * sp;
@@ -495,16 +494,15 @@ namespace spades {
 			ModelRenderParam param;
 			param.depthHack = true;
 
-			// A telescopic sight shows nothing of the rifle carrying it: what
-			// lies ahead of it is left out once the eye is at the eyepiece,
-			// which by then hides it but for the tube's opening.
+			// A telescopic sight does not show the front sight under its
+			// line: it is left out once the eye is behind the eyepiece, whose
+			// body hides it but for the tube's opening.
 			bool inScope = ScopeAimed() and AimDownSightStateSmooth > 0.9F;
 
 			// draw the rifle, in two halves
 			param.matrix = weapMatrix * CreateTranslateMatrix(gunOffset);
 			renderer.AddModel(rearModel, param);
-			if (not inScope)
-				renderer.AddModel(frontModel, param);
+			renderer.AddModel(frontModel, param);
 
 			// draw the bolt
 			Vector3 boltPoint = boltAttachment;
@@ -529,12 +527,11 @@ namespace spades {
 					* CreateTranslateMatrix(frontSightAttachment)
 					* CreateScaleMatrix(frontSightScale);
 				renderer.AddModel(frontSightModel, param); // hooded blade
-
-				param.matrix = weapMatrix
-					* CreateTranslateMatrix(rearSightAttachment)
-					* CreateScaleMatrix(rearSightScale);
-				renderer.AddModel(rearSightModel, param); // V notch
 			}
+			param.matrix = weapMatrix
+				* CreateTranslateMatrix(rearSightAttachment)
+				* CreateScaleMatrix(rearSightScale);
+			renderer.AddModel(rearSightModel, param); // V notch
 
 			if (Scoped()) {
 				// A tube this long would show the eye a pinhole. A real one has
