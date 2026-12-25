@@ -187,7 +187,7 @@
 		}
 
 		// IWeaponSkin3
-		Vector3 MuzzlePosition { get { return GetGunMatrix() * Vector3(0.f, 205.5f, -20.5f); } }
+		Vector3 MuzzlePosition { get { return GetGunMatrix() * Vector3(0.f, 205.5f, -18.0f); } }
 		Vector3 CaseEjectPosition { get { return GetGunMatrix() * Vector3(-3.f, -32.f, -27.f); } }
 
 		void AddToScene() {

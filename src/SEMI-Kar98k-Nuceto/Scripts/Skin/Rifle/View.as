@@ -35,7 +35,7 @@
 // pushes a clip down into the magazine and closes it again.
 //
 // All points are in the rifle's voxels: X to the shooter's left, Y to the
-// muzzle, Z down. The bore is at x 0, z -20.5, and the two halves of the rifle
+// muzzle, Z down. The bore is at x 0, z -18, and the two halves of the rifle
 // meet at y 20.
 namespace spades {
 	class ViewRifleSkin : BasicViewWeapon {
@@ -72,7 +72,7 @@ namespace spades {
 
 		// Points on the rifle
 		private Vector3 gunOffset = Vector3(0.0F, 20.0F, 0.0F);
-		private Vector3 muzzlePoint = Vector3(0.0F, 205.5F, -20.5F);
+		private Vector3 muzzlePoint = Vector3(0.0F, 205.5F, -18.0F);
 		private Vector3 portPoint = Vector3(-3.0F, -32.0F, -27.0F);
 		// The line of sight is at z -29.6: the top of the notch and the tip of the
 		// blade, whose ring sits around the barrel, a little behind the muzzle.
