@@ -75,7 +75,7 @@ namespace spades {
 		// Scales: one voxel of the gun is 5.67 mm, the sights are about 6 times finer
 		private float globalScale = 0.005667F;
 		private float sightScale = 0.1748F;
-		private float frontSightScale = 0.01748F; // its model is ten times finer
+		private float frontSightScale = 0.03496F; // its model is five times finer, for a sharp tip
 		private float reflexSightScale = 0.466F; // the stock reflex sight, at its stock size
 		private float casingScale = 0.0125F;     // as the engine draws spent cases
 
