@@ -1,8 +1,9 @@
 name: Release
 
-# Once a day, publishes the paks on main as a release when merged changes
-# touched them since the last release. Each release is tagged vMAJOR.N and has
-# every pak in one zip attached. ZeroSpades downloads the latest release whose
+# Once a day, builds the paks from their source folders in src/ on main and
+# publishes them as a release when merged changes touched them since the last
+# release. Each release is tagged vMAJOR.N and has every pak in one zip
+# attached. ZeroSpades downloads the latest release whose
 # MAJOR it supports.
 #
 # MAJOR changes only on a compatibility break, which only a maintainer can
@@ -28,6 +29,8 @@ on:
     paths:
       - .github/workflows/release.yml
       - .github/workflows/check-paks.yml
+      - tools/build_paks.py
+      - tools/check_paks.py
 
 concurrency:
   group: release
@@ -75,10 +78,27 @@ jobs:
           fi
 
           if [ -z "$last" ]; then
-            ls *.pak > changed.txt
+            (cd src && ls -d */ | tr -d /) > changed.txt
           else
-            # added, modified, renamed or removed paks all make a new release
-            git diff --name-only "$last" HEAD -- '*.pak' > changed.txt
+            # Added, modified, renamed or removed paks all make a new release.
+            # A folder that only unpacks the pak the last release had at the
+            # root is not a changed pak, and a file directly in src/ is in none.
+            # Each command that can fail runs on its own, not in a pipe that
+            # would hide the failure and leave "nothing to release".
+            python3 tools/check_paks.py --since "$last" --list > listed.txt
+            git -c core.quotePath=false ls-tree -d --name-only "$last" src/ > last-src.txt
+            git -c core.quotePath=false ls-tree --name-only "$last" > last-root.txt
+            {
+              cut -d/ -f2 listed.txt
+              # removed: the last release had it, as a folder in src/ or as a
+              # .pak at the root, and src/ has no such folder now
+              {
+                cut -d/ -f2 last-src.txt
+                sed -n 's/\.pak$//p' last-root.txt | grep -vxF 'Please Update Your Client' || true
+              } | while IFS= read -r name; do
+                [ -d "src/$name" ] || echo "$name"
+              done
+            } | sort -u > changed.txt
           fi
 
           release=false
@@ -138,8 +158,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Zip the paks
-        run: zip -X -9 "zerospades-paks-$TAG.zip" *.pak
+      # the paks sit at the root of the zip, where the client looks for them
+      - name: Build and zip the paks
+        run: |
+          python3 tools/build_paks.py -o build
+          (cd build && zip -X -9 "../zerospades-paks-$TAG.zip" *.pak)
 
       - name: Write the release notes
         run: |
@@ -166,8 +189,8 @@ jobs:
             echo
             echo "| Pak | Size |"
             echo "| --- | ---: |"
-            for p in *.pak; do
-              printf '| `%s` | %s KB |\n' "$p" "$(( $(stat -c %s "$p") / 1024 ))"
+            for p in build/*.pak; do
+              printf '| `%s` | %s KB |\n' "${p#build/}" "$(( $(stat -c %s "$p") / 1024 ))"
             done
           } > notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"

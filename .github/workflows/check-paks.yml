@@ -1,7 +1,8 @@
 name: Check paks
 
-# Checks the paks a change adds or modifies. Paks nobody touched are left
-# alone, so an older pak that predates a rule does not block unrelated work.
+# Checks the paks a change adds or modifies, from their source folders in
+# src/. Paks nobody touched are left alone, so an older pak that predates a
+# rule does not block unrelated work.
 
 on:
   push:
@@ -22,6 +23,42 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Paks are built from src/ for each release. The only .pak in the
+      # repository is an empty one at the root, named to tell players whose
+      # client still downloads the paks from main to update it.
+      - name: No built pak is committed
+        run: |
+          keep='Please Update Your Client.pak'
+          # quotePath off: git would otherwise quote a name that is not ASCII
+          stray=$(git -c core.quotePath=false ls-files | grep -iE '\.(pak|zip)$' | grep -vxF "$keep" || true)
+          if [ -n "$stray" ]; then
+            echo "::error::Mods live unpacked in src/TAG-NAME-AUTHOR/; do not commit a .pak or .zip: $stray"
+            exit 1
+          fi
+          if [ ! -f "$keep" ] || [ -s "$keep" ]; then
+            echo "::error::'$keep' must stay at the root, and stay empty: older clients download it."
+            exit 1
+          fi
+
+      # The build leaves out anything whose name starts with a dot, so such a
+      # file would sit in src/ and never reach a pak.
+      - name: No dot file is committed in src
+        run: |
+          dot=$(git -c core.quotePath=false ls-files src | grep -E '/\.' || true)
+          if [ -n "$dot" ]; then
+            echo "::error::Remove these from src/ (.DS_Store and the like are not part of a mod): $dot"
+            exit 1
+          fi
+
+      # A link would be packed as the file it points to, wherever that is.
+      - name: No link is committed in src
+        run: |
+          links=$(git -c core.quotePath=false ls-files -s src | grep '^120000' | cut -f2 || true)
+          if [ -n "$links" ]; then
+            echo "::error::Commit the files themselves in src/, not links to them: $links"
+            exit 1
+          fi
+
       - name: List the paks to check
         id: paks
         env:
@@ -40,10 +77,10 @@ jobs:
           if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ] \
               || ! git rev-parse -q --verify "$base^{commit}" >/dev/null; then
             echo "No base to compare with: checking every pak."
-            ls *.pak > paks.txt
+            python3 tools/check_paks.py --list > paks.txt
           else
             echo "Checking the paks changed since $base."
-            git diff --name-only --diff-filter=AMR "$base" HEAD -- '*.pak' > paks.txt
+            python3 tools/check_paks.py --since "$base" --list > paks.txt
           fi
           cat paks.txt
           echo "count=$(wc -l < paks.txt | tr -d ' ')" >> "$GITHUB_OUTPUT"
@@ -67,6 +104,6 @@ jobs:
       - name: Check paks
         if: steps.paks.outputs.count != '0'
         run: |
-          xargs python3 tools/check_paks.py \
+          tr '\n' '\0' < paks.txt | xargs -0 python3 tools/check_paks.py \
             --base "$RUNNER_TEMP/base-gpl.txt" \
-            --base "$RUNNER_TEMP/devpackage.zip" < paks.txt
+            --base "$RUNNER_TEMP/devpackage.zip"
