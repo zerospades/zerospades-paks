@@ -377,10 +377,8 @@ namespace spades {
 			@magazineInSound = dev.RegisterSound("Sounds/Weapons/SMG/StenMagazineIn.opus");
 
 			// load images
-			// the Sten down its own sights, for cg_pngScope, and its reticle,
-			// the blade in the aperture, for cg_reflexScope 2 and 4
+			// the Sten down its own sights, for cg_pngScope
 			@scopeImage = renderer.RegisterImage("Gfx/Weapons/StenMkII/Scope.png");
-			@reflexImage = renderer.RegisterImage("Gfx/Weapons/StenMkII/Reticle.png");
 
 			// Sights: the blade's tip, seen through the rear aperture, or the
 			// reflex sight with cg_reflexScope. In metres: frontSightAttachment
