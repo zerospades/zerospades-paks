@@ -61,9 +61,13 @@ class Pak:
             self.dir = path
             self.name = os.path.basename(os.path.normpath(path))
             self.label = os.path.relpath(path, ROOT).replace(os.sep, '/')
-            self.files = sorted(
-                os.path.relpath(os.path.join(dp, f), path).replace(os.sep, '/')
-                for dp, _, fs in os.walk(path) for f in fs)
+            # as build_paks.py packs it: nothing whose name starts with a dot
+            self.files = []
+            for dp, ds, fs in os.walk(path):
+                ds[:] = [d for d in ds if not d.startswith('.')]
+                self.files += [os.path.relpath(os.path.join(dp, f), path).replace(os.sep, '/')
+                               for f in fs if not f.startswith('.')]
+            self.files.sort()
         else:
             self.zip = zipfile.ZipFile(path)
             self.label = os.path.basename(path)
@@ -78,7 +82,8 @@ class Pak:
 
 
 def source_paks():
-    return sorted(os.path.join(SRC, d) for d in os.listdir(SRC) if os.path.isdir(os.path.join(SRC, d)))
+    return sorted(os.path.join(SRC, d) for d in os.listdir(SRC)
+                  if not d.startswith('.') and os.path.isdir(os.path.join(SRC, d)))
 
 
 def git(*args):

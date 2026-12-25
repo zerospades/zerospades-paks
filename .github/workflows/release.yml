@@ -77,10 +77,11 @@ jobs:
           fi
 
           if [ -z "$last" ]; then
-            ls src > changed.txt
+            (cd src && ls -d */ | tr -d /) > changed.txt
           else
-            # added, modified, renamed or removed paks all make a new release
-            git diff --name-only "$last" HEAD -- src | cut -d/ -f2 | sort -u > changed.txt
+            # added, modified, renamed or removed paks all make a new release;
+            # a file directly in src/ is in no pak
+            git diff --name-only "$last" HEAD -- src | awk -F/ 'NF > 2 { print $2 }' | sort -u > changed.txt
           fi
 
           release=false

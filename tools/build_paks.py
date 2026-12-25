@@ -2,14 +2,17 @@
 """Packs the mods in src/ into .pak files.
 
 Each folder src/TAG-NAME-AUTHOR becomes TAG-NAME-AUTHOR.pak, a zip with the
-folder's files at its root. The same files always give the same .pak, byte for
-byte: entries are sorted and carry no date or owner.
+folder's files at its root. Entries are sorted and carry no date or owner, so
+the same files give the same .pak, byte for byte, wherever zlib is the same
+version. Files and folders whose name starts with a dot (.DS_Store, .git...)
+are left out.
 
 usage: build_paks.py [-o DIR] [PAK ...]
 
   -o DIR   where to write the paks (default: build/ at the root of the
            repository, which git ignores).
-  PAK      source folders to pack (default: every folder in src/).
+  PAK      source folders to pack (default: every folder in src/; the paks
+           in build/ that no folder gives any more are then removed).
 
 To try a mod in game there is nothing to build: `--try-mod` takes the source
 folder itself.
@@ -21,13 +24,23 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'src')
+BUILD = os.path.join(ROOT, 'build')
+
+
+def source_files(folder):
+    """The files of a source folder, as sorted paths with forward slashes;
+    nothing whose name starts with a dot, nor anything in such a folder."""
+    out = []
+    for dp, ds, fs in os.walk(folder):
+        ds[:] = [d for d in ds if not d.startswith('.')]
+        out += [os.path.relpath(os.path.join(dp, f), folder).replace(os.sep, '/')
+                for f in fs if not f.startswith('.')]
+    return sorted(out)
 
 
 def build(folder, out_dir):
     name = os.path.basename(os.path.normpath(folder))
-    files = sorted(
-        os.path.relpath(os.path.join(dp, f), folder).replace(os.sep, '/')
-        for dp, _, fs in os.walk(folder) for f in fs)
+    files = source_files(folder)
     if not files:
         sys.exit(f'{folder}: no files')
     out = os.path.join(out_dir, name + '.pak')
@@ -43,19 +56,29 @@ def build(folder, out_dir):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('-o', '--out', default=os.path.join(ROOT, 'build'))
+    ap.add_argument('-o', '--out', default=BUILD)
     ap.add_argument('paks', nargs='*')
     args = ap.parse_args()
 
     folders = args.paks or sorted(
-        os.path.join(SRC, d) for d in os.listdir(SRC) if os.path.isdir(os.path.join(SRC, d)))
+        os.path.join(SRC, d) for d in os.listdir(SRC)
+        if not d.startswith('.') and os.path.isdir(os.path.join(SRC, d)))
     for f in folders:
         if not os.path.isdir(f):
             sys.exit(f'{f}: not a folder')
     os.makedirs(args.out, exist_ok=True)
+    built = set()
     for f in folders:
         out = build(f, args.out)
+        built.add(os.path.basename(out))
         print(f'{out}  {os.path.getsize(out) // 1024} KB')
+    # A full build into build/ leaves only what src/ gives: not the pak of a
+    # folder since renamed or removed. Any other directory is left alone.
+    if not args.paks and os.path.realpath(args.out) == os.path.realpath(BUILD):
+        for f in sorted(os.listdir(args.out)):
+            if f.endswith('.pak') and f not in built:
+                os.remove(os.path.join(args.out, f))
+                print(f'{os.path.join(args.out, f)}  removed: no folder in src/')
     return 0
 
 

@@ -28,9 +28,14 @@ jobs:
       # client still downloads the paks from main to update it.
       - name: No built pak is committed
         run: |
-          stray=$(git ls-files '*.pak' '*.zip' | grep -vxF 'Please Update Your Client.pak' || true)
-          if [ -n "$stray" ] || [ -s 'Please Update Your Client.pak' ]; then
+          keep='Please Update Your Client.pak'
+          stray=$(git ls-files | grep -iE '\.(pak|zip)$' | grep -vxF "$keep" || true)
+          if [ -n "$stray" ]; then
             echo "::error::Mods live unpacked in src/TAG-NAME-AUTHOR/; do not commit a .pak or .zip: $stray"
+            exit 1
+          fi
+          if [ ! -f "$keep" ] || [ -s "$keep" ]; then
+            echo "::error::'$keep' must stay at the root, and stay empty: older clients download it."
             exit 1
           fi
 
