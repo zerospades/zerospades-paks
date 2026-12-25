@@ -309,7 +309,8 @@ def check_pak(path, base, report, have_ffprobe, tmp):
                 report.error(pak, f'{name}: weapon charms (cg_weaponCharms) are not drawn')
             if getter_body(src, 'MuzzlePosition') is None and matrix is not None:
                 report.warn(pak, f'{name}: no MuzzlePosition; tracers start at the stock gun\'s muzzle')
-            if 'cg_reflexScope' not in src:
+            # a skin that sets hasReflexSight leaves cg_reflexScope to BasicViewWeapon
+            if 'cg_reflexScope' not in src and 'hasReflexSight' not in src:
                 if 'DrawReflexSight3D' in src or 'DrawReflexSight2D' in src:
                     report.error(pak, f'{name}: draws a reflex dot but ignores cg_reflexScope; follow its modes '
                                       'like the stock skins (see PORTING.md)')

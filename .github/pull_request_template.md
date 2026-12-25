@@ -19,7 +19,9 @@ for fonts, sound packs and other non-weapon paks.
 ### Weapon (see [PORTING.md](../PORTING.md))
 
 - [ ] `cg_viewWeaponSide -1`: the gun, both hands, the sights and the charm
-      are mirrored to the left.
+      are on the left. By default they are mirrored; a gun that handles the
+      side itself (`IViewToolSkin2`) is moved there without being flipped,
+      and its charm stays in view.
 - [ ] `cg_weaponCharms 1` and `0`: the charm shows and hides, and swings on
       fire, reload and sprint.
 - [ ] `cg_reflexScope 0` to `4`, if the gun has iron sights: the sight model

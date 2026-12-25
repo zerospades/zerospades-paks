@@ -127,8 +127,13 @@ Every pak:
 
 Every weapon pak also:
 
-- Supports left-handed view (`cg_viewWeaponSide`): the whole view weapon is
-  mirrored, including every model, the hands and the sights.
+- Supports left-handed view (`cg_viewWeaponSide`). By default the whole view
+  weapon is mirrored, including every model, the hands and the sights. That
+  is only the default: a gun that is not symmetric can handle the side
+  itself, by implementing `IViewToolSkin2`. ZeroSpades then tells the skin
+  which hand holds the gun and mirrors nothing, and the skin moves the gun
+  to the left without flipping it, as SMG-StenMkII does to keep its
+  magazine on the left and its ejection port on the right.
 - Draws charms when `cg_weaponCharms` is on.
 - Supports reflex sights (`cg_reflexScope`) when the gun has iron sights.
 - Returns `MuzzlePosition` and `CaseEjectPosition` in eye space, on the
