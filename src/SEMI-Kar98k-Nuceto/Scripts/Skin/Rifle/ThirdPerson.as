@@ -20,7 +20,7 @@
 
  namespace spades {
 	class ThirdPersonRifleSkin:
-	IToolSkin, IThirdPersonToolSkin, IWeaponSkin, IWeaponSkin2 {
+	IToolSkin, IThirdPersonToolSkin, IWeaponSkin, IWeaponSkin2, IWeaponSkin3 {
 		private float sprintState;
 		private float raiseState;
 		private Vector3 teamColor;
@@ -96,6 +96,9 @@
 		private AudioDevice@ audioDevice;
 		private Model@ model;
 		private Model@ model2;
+		private Model@ boltModel;
+		private Model@ rearSightModel;
+		private Model@ frontSightModel;
 		private AudioChunk@[] fireSounds(3);
 		private AudioChunk@ fireFarSound;
 		private AudioChunk@ fireStereoSound;
@@ -110,6 +113,12 @@
 				("Models/Weapons/Rifle/1.kv6");
 			@model2 = renderer.RegisterModel
 				("Models/Weapons/Rifle/2.kv6");
+			@boltModel = renderer.RegisterModel
+				("Models/Weapons/Rifle/BoltHandle.kv6");
+			@rearSightModel = renderer.RegisterModel
+				("Models/Weapons/Rifle/SightRear.kv6");
+			@frontSightModel = renderer.RegisterModel
+				("Models/Weapons/Rifle/Sight.kv6");
 
 			@fireSounds[0] = dev.RegisterSound
 				("Sounds/Weapons/Rifle/Fire3rd.opus");
@@ -168,19 +177,35 @@
 		void ReloadedWeapon() {
 		}
 
-		void AddToScene() {
+		// Places the rifle in the player's hands. Points are in the rifle's
+		// voxels as in View.as, from the pivot its two halves share.
+		private Matrix4 GetGunMatrix() {
 			Matrix4 mat = CreateScaleMatrix(0.0055f);
 			mat = mat * CreateScaleMatrix(-1.f, -1.f, 1.f);
 			mat = CreateTranslateMatrix(0.35f, -0.8f, 0.0f) * mat;
+			return originMatrix * mat * CreateTranslateMatrix(0.5f, -20.f, 0.f);
+		}
+
+		// IWeaponSkin3
+		Vector3 MuzzlePosition { get { return GetGunMatrix() * Vector3(0.f, 206.f, -20.f); } }
+		Vector3 CaseEjectPosition { get { return GetGunMatrix() * Vector3(-3.f, -32.f, -27.f); } }
+
+		void AddToScene() {
+			Matrix4 mat = GetGunMatrix();
 
 			ModelRenderParam param;
-			param.matrix = originMatrix * mat;
+			param.matrix = mat * CreateTranslateMatrix(-0.5f, 20.f, 0.f);
 			renderer.AddModel(model, param);
-			
-			param.matrix = originMatrix * mat;
 			renderer.AddModel(model2, param);
-			
-			
+
+			param.matrix = mat * CreateTranslateMatrix(0.f, -48.6f, -22.9f) * CreateScaleMatrix(0.4f);
+			renderer.AddModel(boltModel, param);
+
+			param.matrix = mat * CreateTranslateMatrix(0.f, 24.f, -25.5f) * CreateScaleMatrix(0.25f);
+			renderer.AddModel(rearSightModel, param);
+
+			param.matrix = mat * CreateTranslateMatrix(0.35f, 200.f, -22.6f) * CreateScaleMatrix(0.7f);
+			renderer.AddModel(frontSightModel, param);
 		}
 	}
 

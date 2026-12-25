@@ -18,14 +18,40 @@
 
  */
 
- namespace spades {
+// The Kar98k is a bolt-action rifle loaded from a five-round clip.
+//
+//  - Iron sights: a V notch behind a hooded blade. They are on one line,
+//    above the receiver, so the rifle can be aimed down them
+//    (cg_trueAimDownSight).
+//  - Its telescopic sight is the rifle's optic: it is mounted when the
+//    player asks for a reflex sight (cg_reflexScope, any mode), above the
+//    iron sights, which stay in place under it. It is looked through, and
+//    has its own reticle: a pointed post between two bars. No dot and no
+//    reflex reticle is drawn on this rifle.
+//  - cg_pngScope 1 shows the rifle down its iron sights, or the view in its
+//    telescopic sight when that one is mounted.
+//
+// After each shot the right hand works the bolt. A reload opens the bolt,
+// pushes a clip down into the magazine and closes it again.
+//
+// All points are in the rifle's voxels: X to the shooter's left, Y to the
+// muzzle, Z down. The bore is at x 0, z -20, and the two halves of the rifle
+// meet at y 20.
+namespace spades {
 	class ViewRifleSkin : BasicViewWeapon {
 		private AudioDevice@ audioDevice;
-		private Model@ gunModel;
-		private Model@ gunModel2;
-		private Model@ magazineModel;
-		private Model@ scopemodel;
-		private Model@ boltmodel;
+
+		private Model@ rearModel;
+		private Model@ frontModel;
+		private Model@ clipModel;
+		private Model@ boltModel;
+		private Model@ rearSightModel;
+		private Model@ frontSightModel;
+		private Model@ scopeModel;
+		private Model@ scopeMountModel;
+		private Image@ reticleImage;
+		private Image@ ironImage;
+		private Image@ glassImage;
 
 		private AudioChunk@ fireSound;
 		private AudioChunk@ fireFarSound;
@@ -33,426 +59,473 @@
 		private AudioChunk@ fireSmallReverbSound;
 		private AudioChunk@ fireLargeReverbSound;
 		private AudioChunk@ reloadSound;
-		private Model@ sight;
-		
-		private ConfigItem kar_scope("kar_scope", "0");
-		
-		// A bunch of states.
-		private double lastSprintState = 0;
-		private double lastRaiseState = 0;
-		
-		ViewRifleSkin(Renderer@ r, AudioDevice@ dev){
+
+		// Scales: one voxel of the rifle is 4.62 mm
+		private float globalScale = 0.00462F;
+		private float rearSightScale = 0.25F;
+		private float frontSightScale = 0.7F;
+		private float scopeScale = 0.54F;
+		private float boltScale = 0.4F;
+		private float clipScale = 0.271F;
+
+		// Points on the rifle
+		private Vector3 gunOffset = Vector3(-0.5F, 20.0F, 0.0F);
+		private Vector3 muzzlePoint = Vector3(0.0F, 206.0F, -20.0F);
+		private Vector3 portPoint = Vector3(-3.0F, -32.0F, -27.0F);
+		// the line of sight is at z -31: the top of the notch and the tip of the blade
+		private Vector3 rearSightAttachment = Vector3(0.0F, 24.0F, -25.5F);
+		private Vector3 frontSightAttachment = Vector3(0.35F, 200.0F, -22.6F);
+		private Vector3 scopeAttachment = Vector3(0.0F, 44.6F, -26.5F);
+		private float scopeEyepieceY = -107.0F; // its rear end, in its own voxels
+		private float scopeAimedLength = 0.12F; // of its length, when looked through
+		// the tube's axis, in the mount's voxels, and where the reticle is along it
+		private Vector3 scopeAxis = Vector3(0.0F, 0.0F, -22.0F);
+		private float reticleY = 40.0F;
+		private float reticleRadius = 0.02046F; // of its picture, in metres: out to the tube's wall
+		private Vector3 boltAttachment = Vector3(0.0F, -48.6F, -22.9F);
+		private float boltTravel = 36.0F;
+		private float boltLift = 1.0F; // radians the handle is turned up
+		private Vector3 clipAttachment = Vector3(-0.3F, -32.0F, -28.0F); // standing in its guide
+		private float clipDepth = 17.5F; // how far its rounds go down
+		private Vector3 charmAttachment = Vector3(4.6F, 70.0F, -15.0F);
+
+		// Where the hands hold
+		private Vector3 foreEndPoint = Vector3(7.0F, 43.0F, 7.0F);
+		private Vector3 gripPoint = Vector3(0.0F, -78.0F, 14.0F);
+		private Vector3 knobPoint = Vector3(-13.0F, -46.0F, -17.0F); // bolt closed, handle down
+		private Vector3 knobUpPoint = Vector3(-13.0F, -46.0F, -29.0F);
+
+		// The reload, in seconds from its start (it lasts 2.5)
+		private float tReach = 0.12F;    // right hand is on the bolt handle
+		private float tLifted = 0.22F;   // the handle is up
+		private float tOpen = 0.50F;     // the bolt is back
+		private float tClip = 0.90F;     // the clip stands in its guide
+		private float tPushed = 1.10F;   // its rounds are in the magazine
+		private float tReach2 = 1.40F;   // right hand is on the handle again
+		private float tClosed = 1.68F;   // the bolt is forward
+		private float tLocked = 1.78F;   // the handle is down
+		private float tDone = 2.20F;     // right hand is back on the grip
+
+		// A bunch of springs.
+		private ViewWeaponSpring reloadPitchSpring = ViewWeaponSpring(150, 12);
+		private ViewWeaponSpring reloadRollSpring = ViewWeaponSpring(150, 16);
+		private ViewWeaponSpring recoilVerticalSpring = ViewWeaponSpring(200, 24);
+		private ViewWeaponSpring recoilBackSpring = ViewWeaponSpring(100, 16);
+		private ViewWeaponSpring recoilRotationSpring = ViewWeaponSpring(50, 8);
+
+		// A bunch of events.
+		private ViewWeaponEvent boltOpened = ViewWeaponEvent();
+		private ViewWeaponEvent clipPushed = ViewWeaponEvent();
+		private ViewWeaponEvent boltClosed = ViewWeaponEvent();
+
+		ViewRifleSkin(Renderer@ r, AudioDevice@ dev) {
 			super(r);
 			@audioDevice = dev;
-			@gunModel = renderer.RegisterModel
-				("Models/Weapons/Rifle/1.kv6");
-			@gunModel2= renderer.RegisterModel
-				("Models/Weapons/Rifle/2.kv6");
-			@magazineModel = renderer.RegisterModel
-				("Models/Weapons/Rifle/Magazine.kv6");
-			@sight= renderer.RegisterModel
-				("Models/Weapons/Rifle/Sight.kv6");
-			@scopemodel= renderer.RegisterModel
-				("Models/Weapons/Rifle/ScopeModel.kv6");
-			@boltmodel= renderer.RegisterModel
-				("Models/Weapons/Rifle/BoltHandle.kv6");
 
-			@fireSound = dev.RegisterSound
-				("Sounds/Weapons/Rifle/FireLocal.opus");
-			@fireFarSound = dev.RegisterSound
-				("Sounds/Weapons/Rifle/FireFar.opus");
-			@fireStereoSound = dev.RegisterSound
-				("Sounds/Weapons/Rifle/FireLocal.opus");
-			@reloadSound = dev.RegisterSound
-				("Sounds/Weapons/Rifle/ReloadLocal.opus");
+			// load models
+			@rearModel = renderer.RegisterModel("Models/Weapons/Rifle/1.kv6");
+			@frontModel = renderer.RegisterModel("Models/Weapons/Rifle/2.kv6");
+			@clipModel = renderer.RegisterModel("Models/Weapons/Rifle/Magazine.kv6");
+			@boltModel = renderer.RegisterModel("Models/Weapons/Rifle/BoltHandle.kv6");
+			@rearSightModel = renderer.RegisterModel("Models/Weapons/Rifle/SightRear.kv6");
+			@frontSightModel = renderer.RegisterModel("Models/Weapons/Rifle/Sight.kv6");
+			@scopeModel = renderer.RegisterModel("Models/Weapons/Rifle/ScopeModel.kv6");
+			@scopeMountModel = renderer.RegisterModel("Models/Weapons/Rifle/ScopeMount.kv6");
+			@reticleImage = renderer.RegisterImage("Gfx/Weapons/Kar98k/Reticle.png");
 
-			@fireSmallReverbSound = dev.RegisterSound
-				("Sounds/Weapons/Rifle/V2AmbienceSmall.opus");
-			@fireLargeReverbSound = dev.RegisterSound
-				("Sounds/Weapons/Rifle/V2AmbienceLarge.opus");
-			
-			@scopeImage = renderer.RegisterImage("Gfx/Rifle.png");
-			
+			// load sounds
+			@fireSound = dev.RegisterSound("Sounds/Weapons/Rifle/FireLocal.opus");
+			@fireFarSound = dev.RegisterSound("Sounds/Weapons/Rifle/FireFar.opus");
+			@fireStereoSound = dev.RegisterSound("Sounds/Weapons/Rifle/FireLocal.opus");
+			@fireSmallReverbSound = dev.RegisterSound("Sounds/Weapons/Rifle/V2AmbienceSmall.opus");
+			@fireLargeReverbSound = dev.RegisterSound("Sounds/Weapons/Rifle/V2AmbienceLarge.opus");
+			@reloadSound = dev.RegisterSound("Sounds/Weapons/Rifle/ReloadLocal.opus");
+
+			// for cg_pngScope: the rifle down its iron sights, and the view in
+			// its telescopic sight
+			@ironImage = renderer.RegisterImage("Gfx/Weapons/Kar98k/Scope.png");
+			@glassImage = renderer.RegisterImage("Gfx/Weapons/Kar98k/ScopeGlass.png");
+			@scopeImage = ironImage;
+
+			// The sight aimed with is described to BasicViewWeapon as the
+			// rifle's iron sight, whichever it is (see UpdateSight): a reflex
+			// sight would get a dot.
+			hasIronSight = true;
+			UpdateSight();
+
 			// initial raise spring
+			baseRaiseSpring.position = 1;
 			charmRaiseSpring.position = 1;
 		}
 
 		void Update(float dt) {
 			BasicViewWeapon::Update(dt);
-			
-			bool isSprinting = sprintState >= 1 or sprintState > lastSprintState;
-			bool isRaised = raiseState >= 1 or raiseState > lastRaiseState;
+			UpdateSight();
 
-			charmSprintSpring.desired = isSprinting ? 1 : 0;
-			charmRaiseSpring.desired = isRaised ? 0 : 1;
+			reloadPitchSpring.Update(dt);
+			reloadRollSpring.Update(dt);
 
-			lastSprintState = sprintState;
-			lastRaiseState = raiseState;
+			// smoothly increase recoil damping while aiming down sights
+			recoilVerticalSpring.damping = Mix(16, 24, AimDownSightStateSmooth);
+			recoilBackSpring.damping = Mix(12, 20, AimDownSightStateSmooth);
+			recoilRotationSpring.damping = Mix(8, 16, AimDownSightStateSmooth);
+			recoilVerticalSpring.Update(dt);
+			recoilBackSpring.Update(dt);
+			recoilRotationSpring.Update(dt);
 		}
 
-		void WeaponFired(){
+		void WeaponFired() {
 			BasicViewWeapon::WeaponFired();
 
-			if(!IsMuted){
-				Vector3 origin = Vector3(0.4f, -0.3f, 0.5f);
+			if (!IsMuted) {
+				Vector3 origin = Vector3(0.4F, -0.3F, 0.5F);
 				AudioParam param;
-				param.volume = 8.f;
+				param.volume = 8.0F;
 				audioDevice.PlayLocal(fireSound, origin, param);
 
-				param.volume = 8.f * environmentRoom;
-				if (environmentSize < 0.5f) {
-					audioDevice.PlayLocal(fireSmallReverbSound, origin, param);
-				} else {
-					audioDevice.PlayLocal(fireLargeReverbSound, origin, param);
-				}
+				param.volume = 8.0F * environmentRoom;
+				audioDevice.PlayLocal((environmentSize < 0.5F)
+					? fireSmallReverbSound : fireLargeReverbSound,
+					origin, param);
 
-				param.referenceDistance = 4.f;
-				param.volume = 1.f;
+				param.referenceDistance = 4.0F;
+				param.volume = 1.0F;
 				audioDevice.PlayLocal(fireFarSound, origin, param);
-				param.referenceDistance = 1.f;
+				param.referenceDistance = 1.0F;
 				audioDevice.PlayLocal(fireStereoSound, origin, param);
 			}
-			
+
+			recoilVerticalSpring.velocity += 1.5;
+			recoilBackSpring.position += 0.1;
+			recoilBackSpring.velocity += 1.0;
+			recoilRotationSpring.velocity += (GetRandom() * 2 - 1);
+
 			charmHorizontalSwingSpring.velocity += (GetRandom() * 2 - 1) * 0.1F;
 			charmVerticalSwingSpring.velocity += 0.3F;
 		}
 
 		void ReloadingWeapon() {
-			if(!IsMuted){
-				Vector3 origin = Vector3(0.4f, -0.3f, 0.5f);
+			boltOpened.Reset();
+			clipPushed.Reset();
+			boltClosed.Reset();
+
+			if (!IsMuted) {
+				Vector3 origin = Vector3(0.4F, -0.3F, 0.5F);
 				AudioParam param;
-				param.volume = 0.2f;
+				param.volume = 0.2F;
 				audioDevice.PlayLocal(reloadSound, origin, param);
 			}
-			
+
 			charmHorizontalSwingSpring.velocity += 0.1F;
 			charmVerticalSwingSpring.velocity += 0.1F;
 		}
 
-		float GetZPos() {
-			return 0.2f - AimDownSightStateSmooth * 0.0520f;
+		// Whether the telescopic sight is mounted
+		private bool Scoped() {
+			return cg_reflexScope.BoolValue;
 		}
-		
-		// IWeaponSkin3 (override BasicViewWeapon::{get_MuzzlePosition, get_CaseEjectPosition})
-		Vector3 MuzzlePosition { get { return GetViewWeaponMatrix() * Vector3(0.0F, 1.0F, -0.075F); } }
-		Vector3 CaseEjectPosition { get { return GetViewWeaponMatrix() * Vector3(0.0F, -0.125F, -0.1F); } }
 
-		void Draw2D() {
-			// draw a simple dot, iron sight is not supported atm
-			if (not cg_pngScope.BoolValue and AimDownSightStateSmooth > 0.99F) {
-				float sw = renderer.ScreenWidth;
-				float sh = renderer.ScreenHeight;
+		// Whether aiming is through the telescopic sight itself
+		private bool ScopeAimed() {
+			return Scoped() and cg_trueAimDownSight.BoolValue and not cg_pngScope.BoolValue;
+		}
 
-				float size = 2.0F * (sh / 480.0F);
-				float x = (sw * 0.5F) - (size * 0.5F);
-				float y = (sh * 0.5F) - (size * 0.5F);
+		// The point aimed through, in metres: the blade's tip, or a point on
+		// the telescopic sight's axis
+		private void UpdateSight() {
+			ironSightPoint = (Scoped() ? Vector3(0.0F, 10.0F, -38.38F) : Vector3(0.0F, 200.0F, -31.0F)) * 0.00462F;
+			@scopeImage = Scoped() ? glassImage : ironImage;
+		}
 
-				renderer.ColorNP = Vector4(1.0F, 0.0F, 0.0F, 1.0F);
-				renderer.DrawFilledRect(x, y, x + size, y + size);
-				return;
+		// 0 to 1 as `t` goes from `a` to `b`, eased
+		private float Phase(float t, float a, float b) {
+			return SmoothStep(Clamp((t - a) / (b - a), 0.0F, 1.0F));
+		}
+
+		// Seconds into the reload, or -1
+		private float ReloadTime() {
+			return reloading ? reloadProgress * 2.5F : -1.0F;
+		}
+
+		// The bolt is worked after each shot, in the time before the next one;
+		// not while aiming, where it would come back between the eye and the sights
+		private bool Cycling() {
+			return not reloading and readyState < 1.0F and readyState > 0.0F
+				and AimDownSightStateSmooth < 0.5F;
+		}
+
+		// How far the handle is turned up (0 to 1) and the bolt drawn back (0 to 1)
+		private float HandleLift() {
+			float t = ReloadTime();
+			if (t >= 0.0F)
+				return Phase(t, tReach, tLifted) - Phase(t, tClosed, tLocked);
+			if (Cycling())
+				return Phase(readyState, 0.22F, 0.34F) - Phase(readyState, 0.80F, 0.92F);
+			return 0.0F;
+		}
+		private float BoltBack() {
+			float t = ReloadTime();
+			if (t >= 0.0F)
+				return Phase(t, tLifted, tOpen) - Phase(t, tReach2, tClosed);
+			if (Cycling())
+				return Phase(readyState, 0.34F, 0.56F) - Phase(readyState, 0.58F, 0.80F);
+			return 0.0F;
+		}
+
+		// The bolt handle's knob, where the right hand takes it
+		private Vector3 KnobPoint() {
+			Vector3 p = Mix(knobPoint, knobUpPoint, HandleLift());
+			p.y -= boltTravel * BoltBack();
+			return p;
+		}
+
+		// The clip: out of sight, then standing in its guide, then pushed down
+		private bool ClipShown() {
+			float t = ReloadTime();
+			return t > tOpen and t < tPushed + 0.1F;
+		}
+		private Vector3 ClipPoint() {
+			float t = ReloadTime();
+			Vector3 away = clipAttachment + Vector3(-25.0F, -20.0F, 60.0F);
+			Vector3 p = Mix(away, clipAttachment, Phase(t, tOpen + 0.05F, tClip));
+			p.z += clipDepth * Phase(t, tClip + 0.03F, tPushed);
+			return p;
+		}
+
+		private Vector3 GetLeftHandOffset() {
+			return foreEndPoint;
+		}
+
+		private Vector3 GetRightHandOffset() {
+			Vector3 grip = gripPoint;
+			// sprint animation
+			grip -= Vector3(0.0F, 20.0F, 3.0F) * baseSprintSpring.position;
+
+			Vector3 knob = KnobPoint();
+			float t = ReloadTime();
+			if (t >= 0.0F) {
+				// the hand that brings the clip holds it from above
+				Vector3 clipHand = ClipPoint() + Vector3(-4.0F, 0.0F, -20.0F);
+
+				if (t < tReach)
+					return Mix(grip, knob, Phase(t, 0.0F, tReach));
+				if (t < tOpen)
+					return knob;
+				if (t < tPushed)
+					return Mix(knob, clipHand, Phase(t, tOpen, tOpen + 0.12F));
+				if (t < tReach2)
+					return Mix(clipHand, knob, Phase(t, tPushed, tReach2));
+				if (t < tLocked)
+					return knob;
+				return Mix(knob, grip, Phase(t, tLocked, tDone));
 			}
-			BasicViewWeapon::Draw2D();
+
+			if (Cycling()) {
+				float on = Phase(readyState, 0.0F, 0.22F) - Phase(readyState, 0.92F, 1.0F);
+				return Mix(grip, knob, on);
+			}
+
+			return grip;
 		}
+
+		Matrix4 AdjustToReload(Matrix4 mat) {
+			float t = ReloadTime();
+			bool open = t >= tReach and t < tLocked;
+
+			// the rifle is canted while its bolt is open
+			reloadRollSpring.desired = open ? 0.5 : 0;
+			reloadPitchSpring.desired = open ? 0.3 : 0;
+			charmVerticalSwingSpring.desired = 0;
+
+			if (t >= tOpen and t < tLocked)
+				boltOpened.Activate();
+			if (t >= tPushed and t < tLocked)
+				clipPushed.Activate();
+			if (t >= tClosed and t < tDone)
+				boltClosed.Activate();
+
+			if (boltOpened.WasActivated()) {
+				boltOpened.Acknowledge();
+				reloadPitchSpring.velocity = 4;
+				charmVerticalSwingSpring.velocity += 0.1F;
+			}
+			if (clipPushed.WasActivated()) {
+				clipPushed.Acknowledge();
+				reloadPitchSpring.velocity = -6;
+				charmVerticalSwingSpring.velocity += 0.2F;
+			}
+			if (boltClosed.WasActivated()) {
+				boltClosed.Acknowledge();
+				reloadPitchSpring.velocity = 5;
+				charmVerticalSwingSpring.velocity += 0.1F;
+			}
+
+			float sp = 1.0F - AimDownSightStateSmooth;
+
+			mat *= CreateRotateMatrix(Vector3(0, 1, 0), -0.5F * reloadRollSpring.position * sp);
+			mat *= CreateRotateMatrix(Vector3(-1, 0, 0), 0.25F * reloadPitchSpring.position * sp);
+
+			return mat;
+		}
+
+		// (override BasicViewWeapon::GetViewWeaponMatrix())
+		Matrix4 GetViewWeaponMatrix() {
+			Matrix4 mat;
+
+			float weapSide = Clamp(cg_viewWeaponSide.FloatValue, -1.0F, 1.0F);
+			bool leftHanded = weapSide < 0.0F;
+
+			float ads = AimDownSightStateSmooth;
+			float sp = 1.0F - ads;
+
+			// sprint animation
+			mat = CreateEulerAnglesMatrix(Vector3(0.3F, -0.1F, -0.55F) * baseSprintSpring.position * sp) * mat;
+			mat = CreateTranslateMatrix(Vector3(0.23F, -0.05F, 0.15F) * baseSprintSpring.position * sp) * mat;
+
+			// raise gun animation
+			mat = CreateRotateMatrix(Vector3(0, 0, -1), 1.3F * baseRaiseSpring.position * sp) * mat;
+			mat = CreateRotateMatrix(Vector3(0, 1, 0), 0.2F * baseRaiseSpring.position * sp) * mat;
+			mat = CreateTranslateMatrix(Vector3(0.1F, -0.3F, 0.1F) * baseRaiseSpring.position * sp) * mat;
+
+			// recoil animation
+			Vector3 recoilRot(0.0F, 0.0F, 0.0F);
+			recoilRot.x = -1.0F * recoilVerticalSpring.position;
+			recoilRot.y = 0.3F * recoilRotationSpring.position;
+			recoilRot.z = 0.3F * recoilRotationSpring.position;
+			Vector3 recoilOffset(0.0F, 0.0F, 0.0F);
+			recoilOffset.y -= Mix(0.35F, 0.5F, sp) * recoilBackSpring.position;
+			recoilOffset.z -= 0.1F * recoilVerticalSpring.position * sp;
+			mat = CreateEulerAnglesMatrix(recoilRot * sp) * mat;
+			mat = mat * CreateTranslateMatrix(recoilOffset);
+
+			// add weapon offset
+			Vector3 trans = SightOffset(sp);
+			// the telescopic sight is brought close to the eye
+			if (ScopeAimed())
+				trans.y -= 0.38F * ads;
+
+			// manual adjustment
+			trans.x += cg_viewWeaponX.FloatValue * sp;
+			trans.y += cg_viewWeaponY.FloatValue * sp;
+			trans.z += cg_viewWeaponZ.FloatValue * sp;
+			trans.x *= abs(weapSide);
+
+			// add weapon sway
+			trans += swing * sp;
+
+			mat = CreateTranslateMatrix(trans) * mat;
+
+			// twist the gun when strafing (unless aiming)
+			mat = mat * GetSwingTiltMatrix(2.0F * sp);
+
+			mat = AlignToSight(mat);
+
+			// reload animation
+			mat = AdjustToReload(mat);
+
+			// mirror geometry when left-handed
+			if (leftHanded)
+				mat = CreateScaleMatrix(Vector3(-1.0F, 1.0F, 1.0F)) * mat;
+
+			return mat;
+		}
+
+		// IWeaponSkin3 (override BasicViewWeapon::{get_MuzzlePosition, get_CaseEjectPosition})
+		Vector3 MuzzlePosition { get { return GetViewWeaponMatrix() * (muzzlePoint * globalScale); } }
+		Vector3 CaseEjectPosition { get { return GetViewWeaponMatrix() * (portPoint * globalScale); } }
 
 		void AddToScene() {
-			if (AimDownSightStateSmooth > 0.99F) {
+			if (HiddenByScope()) {
 				LeftHandPosition = Vector3(0.0F, 0.0F, 0.0F);
 				RightHandPosition = Vector3(0.0F, 0.0F, 0.0F);
 				return;
 			}
-			
-			Matrix4 mat = CreateScaleMatrix(0.033f);
-			mat = GetViewWeaponMatrix() * mat;
 
-			bool reloading = IsReloading;
-			float reload = ReloadProgress;
-			Vector3 leftHand, rightHand;
-
-			leftHand = mat * Vector3(1.f, 6.f, 1.f);
-			rightHand = mat * Vector3(0.f, -11.f, 2.f);
-
-			Vector3 bolt = mat * Vector3(-2.f, -5.f, -3.f);
-			Vector3 boltBack = mat * Vector3(-2.f, -13.f, -3.f);
-			Vector3 handUp = mat * Vector3(-2.f, -2.f, -10.f);
-			Vector3 insert = mat * Vector3(-1.f, -1.f, -7.f);
-		
-			if ((cg_trueAimDownSight.BoolValue and not cg_pngScope.BoolValue) and AimDownSightStateSmooth > 0.8F)
-				mat = AdjustToAlignSight(mat, Vector3(-0.01f, 16.f, -3.80f), (AimDownSightStateSmooth - 0.8f) / 0.2f);
+			Matrix4 mat = GetViewWeaponMatrix() * CreateScaleMatrix(globalScale);
+			Matrix4 weapMatrix = eyeMatrix * mat;
 
 			ModelRenderParam param;
-			Matrix4 weapMatrix = eyeMatrix * mat;
-			param.matrix = weapMatrix * CreateScaleMatrix(0.14f) *
-				CreateTranslateMatrix(-0.5f, 20.f, 0.f);
 			param.depthHack = true;
-			renderer.AddModel(gunModel, param);
-			
-			param.matrix = weapMatrix * CreateScaleMatrix(0.14f) *
-				CreateTranslateMatrix(-0.5f, 20.f, 0.f);
-			param.depthHack = true;
-			renderer.AddModel(gunModel2, param);
+
+			// A telescopic sight shows nothing of the rifle carrying it: what
+			// lies ahead of it is left out once the eye is at the eyepiece,
+			// which by then hides it but for the tube's opening.
+			bool inScope = ScopeAimed() and AimDownSightStateSmooth > 0.9F;
+
+			// draw the rifle, in two halves
+			param.matrix = weapMatrix * CreateTranslateMatrix(gunOffset);
+			renderer.AddModel(rearModel, param);
+			if (not inScope)
+				renderer.AddModel(frontModel, param);
+
+			// draw the bolt
+			Vector3 boltPoint = boltAttachment;
+			boltPoint.y -= boltTravel * BoltBack();
+			param.matrix = weapMatrix
+				* CreateTranslateMatrix(boltPoint)
+				* CreateRotateMatrix(Vector3(0, 1, 0), boltLift * HandleLift())
+				* CreateScaleMatrix(boltScale);
+			renderer.AddModel(boltModel, param);
+
+			// draw the clip
+			if (ClipShown()) {
+				param.matrix = weapMatrix
+					* CreateTranslateMatrix(ClipPoint())
+					* CreateScaleMatrix(clipScale);
+				renderer.AddModel(clipModel, param);
+			}
 
 			// draw sights
-			Matrix4 sightMat = weapMatrix;
-			sightMat = weapMatrix;
-			sightMat *= CreateTranslateMatrix(0.060f, 28.f, -2.6f);
-			sightMat *= CreateScaleMatrix(.075f);
-			param.matrix = sightMat;
-			renderer.AddModel(sight, param); // front pin
-			
-			if (kar_scope.BoolValue) {
-				sightMat *= CreateTranslateMatrix(0.f, -290.f, -12.f);;
-				sightMat *= CreateScaleMatrix(.9f);
-				param.matrix = sightMat;
-				renderer.AddModel(scopemodel, param); // rear
+			if (not inScope) {
+				param.matrix = weapMatrix
+					* CreateTranslateMatrix(frontSightAttachment)
+					* CreateScaleMatrix(frontSightScale);
+				renderer.AddModel(frontSightModel, param); // hooded blade
+
+				param.matrix = weapMatrix
+					* CreateTranslateMatrix(rearSightAttachment)
+					* CreateScaleMatrix(rearSightScale);
+				renderer.AddModel(rearSightModel, param); // V notch
 			}
-			
-			mat *= CreateTranslateMatrix(0.f, 1.f, 1.f);
-			reload *= 2.5f;
-			
-			// hands
-			if(reloading){
-				if(reload < 0.1f){
-				
-					float per = reload / 0.1f;
-					rightHand = Mix(rightHand, bolt, SmoothStep(per));
-				}
-				else if(reload < 0.5f){
-				
-					float per = (reload - 0.2) / 0.4f;
-					rightHand = Mix(bolt, boltBack, SmoothStep(per));
-				}
-				else if(reload < .9f){
-				
-					float per = (reload - 0.5f) / 0.38f;
-					rightHand = Mix(boltBack, handUp, SmoothStep(per));
-				}
-				else if(reload < 1.0f){
-				
-					float per = (reload - 0.9f) / 0.2f;
-					rightHand = Mix(handUp, insert, SmoothStep(per));
-				}
-				else if(reload < 1.4f){
-				
-					float per = (reload - 1.0f) / 0.4f;
-					rightHand = Mix(insert, boltBack, SmoothStep(per));
-				}
-				else if(reload < 1.8f){
-				
-					float per = (reload - 1.2f) / 0.8f;
-					rightHand = Mix(boltBack, bolt, SmoothStep(per));
-				}
-				else if(reload < 2.4f){
-				
-					float per = (reload - 2.0f) / 0.8f;
-					rightHand = Mix(bolt, rightHand, SmoothStep(per));
-				}
 
-			}	
-			
-			param.matrix = eyeMatrix * mat;
+			if (Scoped()) {
+				// A tube this long would show the eye a pinhole. A real one has
+				// lenses; this one is drawn shorter as it comes to the eye, from
+				// its eyepiece, which from behind only widens what it shows.
+				float len = ScopeAimed() ? Mix(1.0F, scopeAimedLength, AimDownSightStateSmooth) : 1.0F;
+				Matrix4 scopeMatrix = weapMatrix
+					* CreateTranslateMatrix(scopeAttachment)
+					* CreateScaleMatrix(scopeScale)
+					* CreateTranslateMatrix(0.0F, scopeEyepieceY * (1.0F - len), 0.0F)
+					* CreateScaleMatrix(1.0F, len, 1.0F);
+				param.matrix = scopeMatrix;
+				renderer.AddModel(scopeMountModel, param); // its mount and turret
 
-			//Bolt Handle
-			param.matrix = weapMatrix * CreateTranslateMatrix(0.f, -6.8f, -3.2f) * CreateScaleMatrix(0.056f);
-			param.depthHack = true;
-			if(reloading){ 
-			
-				if(reload < 0.21f){
+				// the tube: its model is twice as fine across, for round sections
+				param.matrix = scopeMatrix
+					* CreateTranslateMatrix(scopeAxis)
+					* CreateScaleMatrix(0.5F, 1.0F, 0.5F);
+				renderer.AddModel(scopeModel, param);
 
-					float per = (reload - 0.01f) / 0.2f;
-				
-				}
-				else if(reload < .5f){
-				
-					float per = (reload - 0.12f) / 0.09f;
-					param.matrix *= CreateTranslateMatrix(0.f, per*-25.f, 0.f);//-18
-				
-		
-				}	
-				else if(reload < 1.1f){
-					param.matrix *= CreateTranslateMatrix(0.f, -100.f, 0.f);		
-					
-				}
-				else if(reload < 1.2f){
-					param.matrix *= CreateTranslateMatrix(0.f, -100.f, 0.f);		
-					
-				}	
-				else if(reload < 1.3f){
-					param.matrix *= CreateTranslateMatrix(0.f, -100.f, 0.f);	
-					
-				}
-				else if(reload < 1.4f){
-					param.matrix *= CreateTranslateMatrix(0.f, -100.f, 0.f);		
-					
-				}
-				else if(reload < 1.5f){	  
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-23.f, 0.f);
-				}
-				else if(reload < 1.51f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-22.f, 0.f);
-				}
-				
-				else if(reload < 1.52f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-21.f, 0.f);
-				}
-				else if(reload < 1.53f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-20.f, 0.f);
-				}
-				else if(reload < 1.54f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-19.f, 0.f);
-				}
-				else if(reload < 1.55f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-18.f, 0.f);
-				}
-				else if(reload < 1.56f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-17.f, 0.f);
-				}
-				else if(reload < 1.57f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-16.f, 0.f);
-				}
-				else if(reload < 1.58f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-15.f, 0.f);
-				}
-				else if(reload < 1.59f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-14.f, 0.f);
-				}
-				else if(reload < 1.60f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-13.f, 0.f);
-				}
-				else if(reload < 1.61f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-12.f, 0.f);
-	
-				}
-				else if(reload < 1.62f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-11.f, 0.f);
-				}
-				else if(reload < 1.63f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-10.f, 0.f);
-				}
-				else if(reload < 1.64f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-9.f, 0.f);
-				}
-				else if(reload < 1.65f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-8.f, 0.f);
-				}
-				else if(reload < 1.66f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-7.f, 0.f);
-				}
-				else if(reload < 1.67f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-6.f, 0.f);
-				}
-				else if(reload < 1.68f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-5.f, 0.f);
-				}
-				else if(reload < 1.69f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-4.f, 0.f);
-				}
-				else if(reload < 1.70f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-3.f, 0.f);
-				}
-				else if(reload < 1.71f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-2.f, 0.f);
-				}
-				else if(reload < 1.72f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*-1.f, 0.f);
-				}
-				else if(reload < 1.73f){   
-					float per = (reload + 2.5f) / 1.f;
-					param.matrix *= CreateTranslateMatrix(0.f,	per*0.f, 0.f);
-				}
-
+				// Its reticle, a picture across the tube: a pointed post up to
+				// the middle and a bar on each side, short of it, in a round
+				// rim that hides the voxels' steps
+				Vector3 at = scopeMatrix * (scopeAxis + Vector3(0.0F, reticleY, 0.0F));
+				renderer.ColorP = Vector4(1.0F, 1.0F, 1.0F, 1.0F);
+				renderer.AddLongSprite(reticleImage, at, at, reticleRadius);
 			}
-			
-			renderer.AddModel(boltmodel, param);
-			
-			//Magazine
-			param.matrix = weapMatrix * CreateTranslateMatrix(-0.05f, -4.8f, -0.5f) * CreateScaleMatrix(0.038f);
-			param.depthHack = true;
-			if(reloading){
-				if(reload < 1.0f){
-					float per = (reload) / 0.5f;
-				}
-				if(reload < 0.9f){
-					float per = (reload - 1.0f) / .5f;
-					param.matrix *= CreateTranslateMatrix(-35.f, 0.f, 0.f);
-					param.matrix *= CreateTranslateMatrix(0.f, per*220.f, per*-24.f);
-				}
-				else if(reload < 1.f){
-					param.matrix *= CreateTranslateMatrix(0.f, 0.f, -50.f);
-				}
-				else if(reload < 1.05f){
-					float per = (reload - 1.8f) / 0.8f;
-					param.matrix *= CreateTranslateMatrix(0.f, 0.f, per*50.f);
-				}
-				else if(reload < 1.4f){
-					float per = (reload - 2.2f) / 0.3f;
-					param.matrix *= CreateTranslateMatrix(0.f, 0.f, 0.f);		
-				}
-			
-			}	
-			
-			renderer.AddModel(magazineModel, param);
-			
+
 			// draw charms
 			if (cg_weaponCharms.BoolValue) {
-				Vector3 charmRot(0.0F, 0.0F, 0.0F);
-
-				// add sway spring
-				charmRot.x -= 50.0F * charmVerticalSwingSpring.position;	// pitch
-				charmRot.y += 30.0F * charmHorizontalSwingSpring.position;	// yaw
-				charmRot.z += 20.0F * charmHorizontalSwingSpring.position;	// roll
-
-				// add sprint/raise spring
-				charmRot += Vector3(-0.5F, -0.2F, -0.2F) * charmSprintSpring.position;
-				charmRot += Vector3(0.7F, 0.5F, 0.1F) * charmRaiseSpring.position;
-
-				// tilt backward/forward based on camera pitch
-				Vector3 front = eyeMatrix.GetAxis(1);
-				charmRot.x -= asin(front.z) * 0.85F;
-
-				// avoid clipping into the weapon
-				charmRot.y = abs(charmRot.y);
-
-				// rainbow color
 				param.customColor = HSV(time * 0.05F, 0.5F, 1.0F);
-
-				// draw base
-				param.matrix = weapMatrix
-					* CreateTranslateMatrix(1.0F, 20.0F, -2.0F)
-					* CreateScaleMatrix(0.1F);
-				renderer.AddModel(charmBaseModel, param);
-
-				param.matrix = param.matrix
-					* CreateTranslateMatrix(-0.75F, -1.0F, 1.25F)
-					* CreateEulerAnglesMatrix(charmRot)
-					* CreateEulerAnglesMatrix(Vector3(rad(90.0F), 0, rad(-90.0F)));
-				renderer.AddModel(charmModel, param);
+				Matrix4 charmMatrix = weapMatrix
+					* CreateTranslateMatrix(charmAttachment)
+					* CreateScaleMatrix(0.033F / globalScale);
+				DrawCharms(charmMatrix, Vector3(0.0F, 0.0F, 0.0F), param);
 			}
-			
-			LeftHandPosition = leftHand;
-			RightHandPosition = rightHand;
+
+			LeftHandPosition = mat * GetLeftHandOffset();
+			RightHandPosition = mat * GetRightHandOffset();
 		}
 	}
 
