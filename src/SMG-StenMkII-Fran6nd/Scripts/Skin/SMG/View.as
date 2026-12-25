@@ -730,8 +730,17 @@ namespace spades {
 			// draw charms, at the size they have on the stock gun
 			if (cg_weaponCharms.BoolValue) {
 				param.customColor = HSV(time * 0.05F, 0.5F, 1.0F);
-				Matrix4 charmMatrix = weapMatrix
-					* CreateTranslateMatrix(charmAttachment)
+				// it hangs on the side turned to the shooter: the gun's left, or
+				// for a left-handed one its right, where it is mirrored to, a
+				// little further back to clear the cocking handle
+				Matrix4 charmMatrix = weapMatrix;
+				Vector3 charmPoint = charmAttachment;
+				if (leftHanded) {
+					charmMatrix *= CreateScaleMatrix(Vector3(-1.0F, 1.0F, 1.0F));
+					charmPoint.y -= 11.0F;
+				}
+				charmMatrix = charmMatrix
+					* CreateTranslateMatrix(charmPoint)
 					* CreateScaleMatrix(0.033F / globalScale);
 				DrawCharms(charmMatrix, Vector3(0.0F, 0.0F, 0.0F), param);
 			}
